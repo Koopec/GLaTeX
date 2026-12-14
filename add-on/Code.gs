@@ -19,12 +19,138 @@ function doGet(e) {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
-// Returns the Doc's text as LaTeX source for the in-browser compiler (preview.html).
-function getDocumentBody(docId) {
-  var text = DocumentApp.openById(docId).getBody().getText();
-  return text
+// ---------- Source and graphics for the in-browser compiler (preview.html) ----------
+
+var GRAPHICS_EXTS = ['.pdf', '.png', '.jpg', '.jpeg'];
+
+// Returns { source, files, missing }:
+//   source  - the Doc's text as LaTeX source
+//   files   - { path: { version, data } } for every \includegraphics that was found; data is
+//             the base64 content, or null when the browser already has this version
+//             (known = { path: version } of what the browser has cached)
+//   missing - \includegraphics names that could not be found
+// Images are looked up, in this order:
+//   1. images inserted in the Doc whose alt text is the name ("plot" or "plot.png")
+//   2. files in the Doc's Drive folder, e.g. \includegraphics{figures/plot} finds
+//      figures/plot.pdf|png|jpg|jpeg next to the Doc; Google Drawings are exported as PDF.
+function getProject(docId, known) {
+  known = known || {};
+  var body = DocumentApp.openById(docId).getBody();
+  var source = body.getText()
     .replace(/\u000b/g, '\n')   // Shift+Enter soft line breaks
     .replace(/\r\n?/g, '\n');
+
+  var files = {};
+  var missing = [];
+  var refs = findGraphicsRefs(source);
+  if (refs.length) {
+    var inline = null;     // loaded only when needed
+    var folder;            // undefined = not looked up yet, null = none
+    refs.forEach(function (ref) {
+      if (inline === null) inline = inlineImages(body);
+      var found = findInlineImage(inline, ref);
+      if (!found) {
+        if (folder === undefined) folder = docFolder(docId);
+        if (folder) found = findDriveImage(folder, ref);
+      }
+      if (!found) { missing.push(ref); return; }
+      var version = found.version();
+      files[found.path] = {
+        version: version,
+        data: known[found.path] === version ? null : Utilities.base64Encode(found.blob().getBytes())
+      };
+    });
+  }
+  return { source: source, files: files, missing: missing };
+}
+
+// Names used in \includegraphics[...]{name}, ignoring commented-out lines.
+function findGraphicsRefs(source) {
+  var text = source.replace(/(^|[^\\])%.*$/gm, '$1');
+  var re = /\\includegraphics\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}/g;
+  var refs = [], m;
+  while ((m = re.exec(text))) {
+    var ref = m[1].trim();
+    if (ref && refs.indexOf(ref) < 0) refs.push(ref);
+  }
+  return refs;
+}
+
+function graphicsExt(name) {
+  var m = /\.[^.\/]+$/.exec(name);
+  return m && GRAPHICS_EXTS.indexOf(m[0].toLowerCase()) >= 0 ? m[0].toLowerCase() : '';
+}
+
+function stripGraphicsExt(name) {
+  var ext = graphicsExt(name);
+  return ext ? name.slice(0, -ext.length) : name;
+}
+
+// Images inserted in the Doc, keyed by their alt text without extension.
+function inlineImages(body) {
+  var map = {};
+  body.getImages().forEach(function (img) {
+    var alt = (img.getAltDescription() || img.getAltTitle() || '').trim();
+    if (alt) map[stripGraphicsExt(alt)] = img;
+  });
+  return map;
+}
+
+function findInlineImage(inline, ref) {
+  var img = inline[stripGraphicsExt(ref)];
+  if (!img) return null;
+  var blob = img.getBlob();
+  var type = blob.getContentType();
+  if (type !== 'image/png' && type !== 'image/jpeg') blob = blob.getAs('image/png');
+  var ext = blob.getContentType() === 'image/jpeg' ? '.jpg' : '.png';
+  var path = graphicsExt(ref) ? ref : ref + ext;
+  return {
+    path: path,
+    blob: function () { return blob; },
+    version: function () {
+      return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, blob.getBytes()));
+    }
+  };
+}
+
+function docFolder(docId) {
+  var parents = DriveApp.getFileById(docId).getParents();
+  return parents.hasNext() ? parents.next() : null;   // e.g. a Doc shared with you has none
+}
+
+function findDriveImage(folder, ref) {
+  var parts = ref.split('/').filter(function (p) { return p && p !== '.'; });
+  var name = parts.pop();
+  for (var i = 0; i < parts.length; i++) {
+    var sub = folder.getFoldersByName(parts[i]);
+    if (!sub.hasNext()) return null;
+    folder = sub.next();
+  }
+  var dir = parts.length ? parts.join('/') + '/' : '';
+  var candidates = graphicsExt(name) ? [name]
+    : GRAPHICS_EXTS.map(function (e) { return name + e; }).concat([name]);
+  for (var c = 0; c < candidates.length; c++) {
+    var it = folder.getFilesByName(candidates[c]);
+    while (it.hasNext()) {
+      var file = it.next();
+      var found = driveImage(file, dir + candidates[c]);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function driveImage(file, path) {
+  var mime = file.getMimeType();
+  var version = function () { return file.getId() + ':' + file.getLastUpdated().getTime(); };
+  if (mime === MimeType.GOOGLE_DRAWINGS) {
+    return { path: stripGraphicsExt(path) + '.pdf', version: version,
+             blob: function () { return file.getAs(MimeType.PDF); } };
+  }
+  if (mime === MimeType.PDF || mime === MimeType.PNG || mime === MimeType.JPEG) {
+    return { path: path, version: version, blob: function () { return file.getBlob(); } };
+  }
+  return null;
 }
 
 // The web app's address, from Deploy > Manage deployments > Web app URL (ends in /exec).

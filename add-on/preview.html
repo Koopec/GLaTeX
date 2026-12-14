@@ -95,10 +95,41 @@
     return c;
   }
 
-  // ---------- Google Doc -> source ----------
-  function getSource() {
+  // ---------- Google Doc -> source and images ----------
+  // Images used by \includegraphics, cached across compiles: { path: { version, bytes } }.
+  // Apps Script only sends an image again when its version (Drive modified time, or a hash
+  // for images pasted into the Doc) has changed.
+  const imageCache = {};
+
+  function getProject() {
+    const known = {};
+    for (const [path, f] of Object.entries(imageCache)) known[path] = f.version;
     return new Promise((resolve, reject) =>
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getDocumentBody(DOC_ID));
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getProject(DOC_ID, known));
+  }
+
+  function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  // Files for the compiler, keyed by path relative to the main .tex file.
+  function imageFiles(project) {
+    const files = {};
+    for (const [path, f] of Object.entries(project.files)) {
+      if (f.data !== null) imageCache[path] = { version: f.version, bytes: base64ToBytes(f.data) };
+      if (imageCache[path]) files[path] = imageCache[path].bytes.slice(); // copy: the worker may take it
+    }
+    return files;
+  }
+
+  function missingImagesHint(missing) {
+    if (!missing.length) return '';
+    return 'Images not found: ' + missing.join(', ') + '\n' +
+      'Put the file (PDF, PNG or JPG, or a Google Drawing) in the same Google Drive folder as this Doc, ' +
+      'or insert the image into the Doc and set its alt text to the name.\n\n';
   }
 
   // ---------- Compile ----------
@@ -110,9 +141,10 @@
     const t0 = performance.now();
     try {
       setStatus('Reading document…');
-      const source = await getSource();
+      const project = await getProject();
       setStatus('Compiling…');
-      const result = await compiler.compile(source, { engine: 'pdflatex' });
+      const result = await compiler.compile(project.source,
+        { engine: 'pdflatex', additionalFiles: imageFiles(project) });
       if (result.success && result.pdf) {
         lastPdf = result.pdf;
         hideErrors();
@@ -120,7 +152,7 @@
         $('btnDownload').disabled = false;
         setStatus(`Compiled in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
       } else {
-        showErrors(result.log || result.error || 'Unknown error');
+        showErrors(result.log || result.error || 'Unknown error', missingImagesHint(project.missing));
         setStatus('Compilation failed');
       }
     } catch (err) {
@@ -150,13 +182,13 @@
     return [...new Set(out)];
   }
 
-  function showErrors(log) {
+  function showErrors(log, hint = '') {
     const errs = extractErrors(log);
     const el = $('errors');
     el.textContent = '';
     const title = document.createElement('b');
     title.textContent = errs.length ? 'LaTeX errors:\n' : 'Compilation failed. End of log:\n';
-    el.append(title, errs.length ? errs.join('\n') : log.slice(-1500));
+    el.append(hint, title, errs.length ? errs.join('\n') : log.slice(-1500));
     el.style.display = 'block';
   }
   function hideErrors() { $('errors').style.display = 'none'; }
