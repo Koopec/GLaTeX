@@ -1,8 +1,66 @@
+// ---------- Preview web app ----------
+// The PDF preview is this script deployed as a web app (Deploy > New deployment > Web app,
+// "Execute as: User accessing the web app"). It opens in its own browser tab as
+// <web app URL>?doc=<document id>, reads the Doc itself, and compiles LaTeX in the browser
+// (preview.html), so no sidebar has to stay open in the Doc.
+
+function doGet(e) {
+  var docId = e && e.parameter && e.parameter.doc;
+  if (!docId) {
+    return HtmlService.createHtmlOutput(
+      '<p style="font-family:sans-serif">Open GLaTeX from a Google Doc: Extensions &gt; GLaTeX &gt; Open preview.</p>');
+  }
+  var doc = DocumentApp.openById(docId);   // also checks that the user can open the Doc
+  var page = HtmlService.createTemplateFromFile('preview');
+  page.docId = docId;
+  page.fileName = doc.getName();
+  return page.evaluate()
+    .setTitle(doc.getName() + ' – GLaTeX')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// Returns the Doc's text as LaTeX source for the in-browser compiler (preview.html).
+function getDocumentBody(docId) {
+  var text = DocumentApp.openById(docId).getBody().getText();
+  return text
+    .replace(/\u000b/g, '\n')   // Shift+Enter soft line breaks
+    .replace(/\r\n?/g, '\n');
+}
+
+// The web app's address, from Deploy > Manage deployments > Web app URL (ends in /exec).
+// A /dev address (Deploy > Test deployments) also works, but only for people who can edit
+// this script, and it always runs the latest saved code instead of a deployed version.
+var WEB_APP_URL = 'https://script.google.com/macros/s/AKfycby0oKVIoO8IxD956RFNEv2_rieTBRRn__kYLmaiNxNV/dev';
+
+// Menu item: open the preview tab for the current Doc.
+function openPreview() {
+  var ui = DocumentApp.getUi();
+  var appUrl = WEB_APP_URL;
+  if (!/\/(exec|dev)$/.test(appUrl)) {
+    ui.alert('GLaTeX preview address missing',
+      'In the Apps Script editor open Deploy > Manage deployments, copy the Web app URL ' +
+      '(ending in /exec) and paste it into WEB_APP_URL in Code.gs.', ui.ButtonSet.OK);
+    return;
+  }
+  var url = appUrl + '?doc=' + encodeURIComponent(DocumentApp.getActiveDocument().getId());
+  // A tiny dialog opens the tab and closes itself. If the browser blocks the automatic
+  // pop-up, the user clicks the link instead (a click is always allowed).
+  var html =
+    '<div style="font-family:sans-serif;font-size:14px;text-align:center;padding-top:8px">' +
+    '<a id="go" href="' + url + '" target="_blank" ' +
+    'style="display:inline-block;padding:8px 16px;background:#333;color:#fff;border-radius:16px;text-decoration:none">' +
+    'Open GLaTeX preview</a></div>' +
+    '<script>' +
+    'var go = document.getElementById("go");' +
+    'go.onclick = function () { setTimeout(function () { google.script.host.close(); }, 300); };' +
+    'if (window.open(go.href, "_blank")) google.script.host.close();' +
+    '</script>';
+  ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(260).setHeight(70), 'GLaTeX');
+}
+
 function setupPage() {
+  // Only change the look; never rewrite the text (blank lines are paragraph breaks in LaTeX).
   var body = DocumentApp.getActiveDocument().getBody();
-  var text = body.getText();
-  text = text.replace(/\n\s*\n/g, '\n');
-  body.setText(text);
   body.editAsText().setFontSize(10);
   body.editAsText().setFontFamily('Georgia');
   body.setMarginTop(10);
@@ -100,17 +158,10 @@ function unhighlightLine(lineNumber) {
   return doc.getBody().getParagraphs()[line].editAsText().setBackgroundColor(null);
 }
 
-function refreshSidebar() {
-  var html = HtmlService.createTemplateFromFile('newSidebar');
-  html.fileId = DocumentApp.getActiveDocument().getId();
-  html.fileName = DocumentApp.getActiveDocument().getName();
-  return DocumentApp.getUi().showSidebar(html.evaluate().setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL));
-}
-
 function startGLaTeX() {
   setupPage();
-  refreshSidebar();
-  refreshSidebar();//this adjusts explore icon collusion.
+  // colorSyntax();
+  openPreview();
 }
 
 function symbolDict915(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Gamma").setAttributes(colorCmd);}
@@ -331,7 +382,7 @@ function onOpen(e) {
   envs.addItem("titlepage", "envTitlePage");
   envs.addItem("verbatim", "envVerbatim");
   envs.addItem("verse", "envVerse");
-  ui.createAddonMenu().addItem('Start GLaTeX', 'startGLaTeX').addItem('Refresh Sidebar', 'refreshSidebar').addItem('Color Syntax', 'colorSyntax').addSubMenu(symDict).addSubMenu(envs).addToUi();
+  ui.createAddonMenu().addItem('Start GLaTeX', 'startGLaTeX').addItem('Open preview', 'openPreview').addItem('Color Syntax', 'colorSyntax').addSubMenu(symDict).addSubMenu(envs).addToUi();
 }
 
 function onInstall(e) {

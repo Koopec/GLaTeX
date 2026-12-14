@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8" />
+  <style>
+    html, body { margin: 0; height: 100%; font-family: sans-serif; font-size: 13px; color: #000; background: #fff; }
+    #app { display: flex; flex-direction: column; height: 100vh; }
+
+    #toolbar { display: flex; align-items: center; gap: 4px; padding: 6px; background: #333; color: #fff; }
+    #toolbar button {
+      width: 30px; height: 30px; border: 2px solid currentColor; border-radius: 15px;
+      background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0;
+    }
+    #toolbar button:hover { background: #555; }
+    #toolbar button:disabled { opacity: 0.4; cursor: default; }
+    #docName { margin-left: 8px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #status { margin-left: auto; padding-left: 8px; font-size: 11px; white-space: nowrap; }
+
+    #errors {
+      display: none; max-height: 40%; overflow: auto; margin: 0; padding: 8px;
+      background: #fdecea; color: #611a15; border-bottom: 1px solid #e0b4b4;
+      font: 11px/1.4 monospace; white-space: pre-wrap;
+    }
+    #errors b { font-family: sans-serif; }
+
+    #viewport { flex: 1; overflow: auto; padding: 8px; background: #e8e8e8; }
+    #viewport canvas { display: block; margin: 0 auto 8px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+    #placeholder { color: #666; text-align: center; margin: 40px 8px; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div id="toolbar" role="toolbar">
+      <button id="btnCompile" title="Compile (Ctrl+S / Ctrl+Enter)" disabled>&#10004;</button>
+      <button id="btnZoomOut" title="Zoom out (Ctrl+-)">&#8722;</button>
+      <button id="btnZoomIn"  title="Zoom in (Ctrl++)">&#43;</button>
+      <button id="btnDownload" title="Download PDF (Ctrl+D)" disabled>&#8615;</button>
+      <span id="docName"></span>
+      <span id="status">Loading compiler…</span>
+    </div>
+    <pre id="errors"></pre>
+    <div id="viewport" role="main"><p id="placeholder">The first start downloads the TeX engine and fonts and caches them in your browser, so it takes a little longer.</p></div>
+  </div>
+
+<script>
+  // Filled in by Apps Script templating (Code.gs: doGet)
+  var DOC_ID = <?= docId ?>;
+  var DOC_NAME = <?= fileName ?>;
+</script>
+
+<script type="module">
+  // Everything below runs in the browser. The TeX engine (TeX Live 2026, compiled to
+  // WebAssembly by the Siglum project) runs in a Web Worker; the TeX files it needs are
+  // fetched from a static CDN on demand and cached in the browser.
+  const SIGLUM = 'https://cdn.jsdelivr.net/npm/@siglum/engine@0.2.2';
+  const PDFJS  = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build';
+
+  const $ = id => document.getElementById(id);
+  const viewport = $('viewport');
+  let compiler = null;
+  let lastPdf = null;       // Uint8Array of the last successful compile
+  let zoom = 1;             // 1 = fit window width
+  let compiling = false;
+  let pendingCompile = false;
+
+  $('docName').textContent = DOC_NAME || '';
+  const setStatus = text => { $('status').textContent = text; };
+
+  // ---------- Engine ----------
+  // A Worker must be same-origin, so load cross-origin worker code through a Blob URL.
+  async function blobWorkerUrl(url, isModule) {
+    const code = isModule ? `import ${JSON.stringify(url)};` : await (await fetch(url)).text();
+    return URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+  }
+
+  const pdfjsLib = await import(`${PDFJS}/pdf.min.mjs`);
+  pdfjsLib.GlobalWorkerOptions.workerPort =
+    new Worker(await blobWorkerUrl(`${PDFJS}/pdf.worker.min.mjs`, true), { type: 'module' });
+
+  async function initCompiler() {
+    const { SiglumCompiler, resolveRuntime } = await import(`${SIGLUM}/+esm`);
+    const workerUrl = await blobWorkerUrl(`${SIGLUM}/src/worker.js`, false);
+    const runtime = await resolveRuntime();
+    const c = new SiglumCompiler({
+      ...runtime,
+      workerUrl,
+      // cm-super holds the Type 1 versions of the EC/TC fonts. Plain LaTeX needs them for
+      // itemize bullets (\textbullet), \textdegree, [T1]{fontenc} etc., and the engine's
+      // on-demand loading does not pick them up, so load them up front.
+      eagerBundles: { pdflatex: ['cm-super'] },
+      onProgress: (stage) => { if (compiling) setStatus(stage); },
+    });
+    await c.init();
+    return c;
+  }
+
+  // ---------- Google Doc -> source ----------
+  function getSource() {
+    return new Promise((resolve, reject) =>
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getDocumentBody(DOC_ID));
+  }
+
+  // ---------- Compile ----------
+  async function compile() {
+    if (!compiler) return;
+    if (compiling) { pendingCompile = true; return; }
+    compiling = true;
+    $('btnCompile').disabled = true;
+    const t0 = performance.now();
+    try {
+      setStatus('Reading document…');
+      const source = await getSource();
+      setStatus('Compiling…');
+      const result = await compiler.compile(source, { engine: 'pdflatex' });
+      if (result.success && result.pdf) {
+        lastPdf = result.pdf;
+        hideErrors();
+        await renderPdf();
+        $('btnDownload').disabled = false;
+        setStatus(`Compiled in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+      } else {
+        showErrors(result.log || result.error || 'Unknown error');
+        setStatus('Compilation failed');
+      }
+    } catch (err) {
+      showErrors(String(err && err.message || err));
+      setStatus('Error');
+    } finally {
+      compiling = false;
+      $('btnCompile').disabled = false;
+      if (pendingCompile) { pendingCompile = false; compile(); }
+    }
+  }
+
+  // Pull "file:line: message" (file-line-error style) or "! message" + "l.N" out of a TeX log.
+  function extractErrors(log) {
+    const lines = log.split('\n');
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/^[^:\s]*\.tex:(\d+): (.*)$/);
+      if (m && !m[2].includes('==> Fatal error')) {
+        out.push(`Line ${m[1]}: ${m[2]} ${(lines[i + 1] || '').trim()}`.trim());
+      } else if (lines[i].startsWith('! ')) {
+        const ctx = lines.slice(i + 1, i + 8).find(l => /^l\.\d+/.test(l)) || '';
+        const ln = (ctx.match(/^l\.(\d+)/) || [])[1];
+        out.push((ln ? `Line ${ln}: ` : '') + lines[i].slice(2));
+      }
+    }
+    return [...new Set(out)];
+  }
+
+  function showErrors(log) {
+    const errs = extractErrors(log);
+    const el = $('errors');
+    el.textContent = '';
+    const title = document.createElement('b');
+    title.textContent = errs.length ? 'LaTeX errors:\n' : 'Compilation failed. End of log:\n';
+    el.append(title, errs.length ? errs.join('\n') : log.slice(-1500));
+    el.style.display = 'block';
+  }
+  function hideErrors() { $('errors').style.display = 'none'; }
+
+  // ---------- PDF view ----------
+  async function renderPdf() {
+    if (!lastPdf) return;
+    const scrollRatio = viewport.scrollTop / (viewport.scrollHeight || 1);
+    // pdf.js transfers the buffer to its worker, so give it a copy.
+    const task = pdfjsLib.getDocument({ data: lastPdf.slice() });
+    try {
+      const pdf = await task.promise;
+      const avail = viewport.clientWidth - 16;
+      const dpr = window.devicePixelRatio || 1;
+      const frag = document.createDocumentFragment();
+      for (let n = 1; n <= pdf.numPages; n++) {
+        const page = await pdf.getPage(n);
+        const base = page.getViewport({ scale: 1 });
+        // Fit the page to the window width, but no wider than ~1.5x its natural size.
+        const fit = Math.min(avail / base.width, 1.5);
+        const vp = page.getViewport({ scale: fit * zoom * dpr });
+        const canvas = document.createElement('canvas');
+        canvas.width = vp.width;
+        canvas.height = vp.height;
+        canvas.style.width = (vp.width / dpr) + 'px';
+        canvas.style.height = (vp.height / dpr) + 'px';
+        await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+        frag.appendChild(canvas);
+      }
+      viewport.replaceChildren(frag);
+      viewport.scrollTop = scrollRatio * viewport.scrollHeight; // keep position across recompiles
+    } finally {
+      task.destroy();
+    }
+  }
+
+  function setZoom(z) {
+    zoom = Math.min(4, Math.max(0.25, z));
+    renderPdf();
+  }
+
+  function download() {
+    if (!lastPdf) return;
+    const url = URL.createObjectURL(new Blob([lastPdf], { type: 'application/pdf' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (DOC_NAME || 'document').replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  // ---------- Wiring ----------
+  $('btnCompile').onclick = compile;
+  $('btnZoomOut').onclick = () => setZoom(zoom - 0.25);
+  $('btnZoomIn').onclick = () => setZoom(zoom + 0.25);
+  $('btnDownload').onclick = download;
+  window.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === 's' || k === 'enter') { e.preventDefault(); compile(); }
+    else if (k === 'd') { e.preventDefault(); download(); }
+    else if (k === '-') { e.preventDefault(); setZoom(zoom - 0.25); }
+    else if (k === '+' || k === '=') { e.preventDefault(); setZoom(zoom + 0.25); }
+  });
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(renderPdf, 200);
+  });
+
+  try {
+    compiler = await initCompiler();
+    $('btnCompile').disabled = false;
+    compile();
+  } catch (err) {
+    showErrors('Could not load the LaTeX engine: ' + (err && err.message || err));
+    setStatus('Engine failed to load');
+  }
+</script>
+</body>
+</html>
