@@ -73,10 +73,15 @@
 
   // ---------- Engine ----------
   // A Worker must be same-origin, so load cross-origin worker code through a Blob URL.
-  async function blobWorkerUrl(url, isModule) {
-    const code = isModule ? `import ${JSON.stringify(url)};` : await (await fetch(url)).text();
+  async function blobWorkerUrl(url, isModule, patch = code => code) {
+    const code = isModule ? `import ${JSON.stringify(url)};` : patch(await (await fetch(url)).text());
     return URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
   }
+
+  // bibtex8 exits with 1 when there were only warnings ("empty booktitle", an unknown entry
+  // type like @bachelorsthesis, ...) and with 2+ on errors. Siglum stops on any non-zero exit,
+  // so a .bib that works everywhere else fails here; let warnings through.
+  const allowBibtexWarnings = code => code.replace('if (bib.exit_code !== 0) {', 'if (bib.exit_code > 1) {');
 
   const pdfjsLib = await import(`${PDFJS}/pdf.min.mjs`);
   pdfjsLib.GlobalWorkerOptions.workerPort =
@@ -84,7 +89,7 @@
 
   async function initCompiler() {
     const { SiglumCompiler, resolveRuntime } = await import(`${SIGLUM}/+esm`);
-    const workerUrl = await blobWorkerUrl(`${SIGLUM}/src/worker.js`, false);
+    const workerUrl = await blobWorkerUrl(`${SIGLUM}/src/worker.js`, false, allowBibtexWarnings);
     const runtime = await resolveRuntime();
     const c = new SiglumCompiler({
       ...runtime,
@@ -131,10 +136,11 @@
 
   async function projectFiles(project) {
     const files = {};
+    const svgs = Object.keys(project.files).filter(isSvg);
     for (const [path, f] of Object.entries(project.files)) {
       let content = null;
       if (f.text !== null) {
-        content = /\.(tex|sty|cls)$/i.test(path) ? useConvertedSvgs(f.text) : f.text;
+        content = /\.(tex|sty|cls)$/i.test(path) ? useConvertedSvgs(f.text, svgs) : f.text;
       } else if (f.data !== null) {
         content = base64ToBytes(f.data);
         if (isSvg(path)) {
@@ -153,9 +159,24 @@
   }
 
   // \includegraphics{logo.svg} -> \includegraphics{logo.pdf} (the converted file).
-  // Only the file name changes, so error line numbers still match the Doc.
-  function useConvertedSvgs(source) {
-    return source.replace(/(\\includegraphics\s*(?:\[[^\]]*\]\s*)?\{[^}]*?)\.svg\s*\}/gi, '$1.pdf}');
+  // \includesvg[width=5cm]{logo} (svg package, which needs Inkscape) -> \includegraphics[width=5cm]{<path of logo.svg>.pdf},
+  // keeping only the options \includegraphics understands.
+  // Line breaks are kept, so error line numbers still match the Doc.
+  const GRAPHICS_KEYS = ['width', 'height', 'totalheight', 'scale', 'angle', 'keepaspectratio',
+    'trim', 'clip', 'viewport', 'origin', 'page'];
+  function useConvertedSvgs(source, svgs = []) {
+    source = source.replace(/(\\includegraphics\s*(?:\[[^\]]*\]\s*)?\{[^}]*?)\.svg\s*\}/gi, '$1.pdf}');
+    return source.replace(/\\includesvg(\s*)(?:\[([^\]]*)\](\s*))?\{([^}]+)\}/g, (all, s1, opts, s2, name) => {
+      if (/[\\#]/.test(name)) return all;
+      name = name.trim().replace(/^\.\//, '').replace(/\.svg$/i, '');
+      // Like Code.gs: the exact path, else the file found in a \graphicspath/\svgpath folder.
+      const svg = svgs.find(p => p === name + '.svg') || svgs.find(p => p.endsWith('/' + name + '.svg'));
+      const kept = (opts || '').split(',').map(o => o.trim())
+        .filter(o => GRAPHICS_KEYS.includes(o.split('=')[0].trim()));
+      // "%" + line break inside the brackets: same line count, and no blank line (= \par).
+      const breaks = (s1 + (opts || '') + (s2 || '')).replace(/[^\n]/g, '').replace(/\n/g, '%\n');
+      return `\\includegraphics[${kept.join(',')}${breaks}]{${svg ? svgPdfPath(svg) : name + '.pdf'}}`;
+    });
   }
 
   let svgLibs = null;
@@ -226,7 +247,7 @@
       mainLabel = project.mainLabel;
       const additionalFiles = await projectFiles(project);
       setStatus('Compiling…');
-      const result = await compiler.compile(useConvertedSvgs(project.mainSource),
+      const result = await compiler.compile(useConvertedSvgs(project.mainSource, Object.keys(project.files).filter(isSvg)),
         { engine: 'pdflatex', additionalFiles, mainFile: MAIN_FILE });
       if (result.success && result.pdf) {
         lastPdf = result.pdf;
@@ -261,9 +282,13 @@
     const out = [];
     for (let i = 0; i < lines.length; i++) {
       const m = lines[i].match(/^(\S*?\.(?:tex|sty|cls|bib)):(\d+): (.*)$/);
-      if (m && !m[3].includes('==> Fatal error')) {
+      // BibTeX: "I was expecting a `,' or a `}'---line 12 of file refs.bib", then the line.
+      const bib = !/^(! )?BibTeX failed/.test(lines[i]) && lines[i].match(/^(.*)---line (\d+) of file (\S+)$/);
+      if (bib) {
+        out.push(`${where(bib[3], bib[2])}: BibTeX: ${bib[1]} ${(lines[i + 1] || '').replace(/^\s*:\s*/, '').trim()}`.trim());
+      } else if (m && !m[3].includes('==> Fatal error')) {
         out.push(`${where(m[1], m[2])}: ${m[3]} ${(lines[i + 1] || '').trim()}`.trim());
-      } else if (lines[i].startsWith('! ')) {
+      } else if (lines[i].startsWith('! ') && !/^! BibTeX failed:.*---line/.test(lines[i])) {
         const ctx = lines.slice(i + 1, i + 8).find(l => /^l\.\d+/.test(l)) || '';
         const ln = (ctx.match(/^l\.(\d+)/) || [])[1];
         out.push((ln ? `Line ${ln}: ` : '') + lines[i].slice(2));

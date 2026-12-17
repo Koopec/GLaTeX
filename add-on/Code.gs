@@ -57,7 +57,8 @@ function getProject(docId, known) {
     files: {}, labels: {}, missing: [], seen: {},
     folders: {},            // 'dir/' -> Drive folder (null = not found)
     inline: null,           // images pasted into the Doc, by alt text
-    localStyles: null       // .sty/.cls files in the Drive folder, by name
+    localStyles: null,      // .sty/.cls files in the Drive folder, by name
+    graphicsPaths: graphicsPaths(main.text)   // folders from \graphicspath{{figures/}...}
   };
   ctx.labels[MAIN_FILE] = tabLabel(main);
   scanSource(ctx, main.text);
@@ -142,11 +143,11 @@ function scanRefs(ctx, refs) {
     var key = ref.kind + ':' + ref.path;
     if (ctx.seen[key]) return;
     ctx.seen[key] = true;
-    if (ref.kind === 'image') return addImage(ctx, ref.path);
+    if (ref.kind === 'image') return addImage(ctx, ref.path, ref.quiet);
     var found = findTab(ctx, ref.path) || findDriveText(ctx, ref);
     if (!found) {
       // .sty/.cls not in the project are TeX Live packages; only report our own files.
-      if (ref.kind === 'tex' || ref.kind === 'bib') ctx.missing.push(ref);
+      if (ref.kind === 'tex' || ref.kind === 'bib' || ref.path.indexOf('/') >= 0) ctx.missing.push(ref);
       return;
     }
     if (ctx.files[found.path]) return;
@@ -154,7 +155,14 @@ function scanRefs(ctx, refs) {
     var cached = found.version !== null && ctx.known[found.path] === found.version;
     var text = cached ? null : found.text();
     ctx.files[found.path] = { version: found.version, text: text, data: null };
-    if (ref.kind !== 'bib') scanRefs(ctx, nestedRefs(found, text));
+    if (ref.kind === 'bib') return;
+    var nested = nestedRefs(found, text);
+    if (/\.(sty|cls)$/.test(found.path)) {
+      // Packages often reference optional files (a logo per language, ...): use them if they
+      // exist, but don't report them as missing.
+      nested = nested.map(function (r) { return { kind: r.kind, path: r.path, quiet: true }; });
+    }
+    scanRefs(ctx, nested);
   });
 }
 
@@ -192,10 +200,10 @@ function findDriveText(ctx, ref) {
   var name = ref.path.slice(slash + 1);
   var bare = name.slice(0, -textExt(name).length);
 
-  if (ref.kind === 'sty' || ref.kind === 'cls') {
-    // \usepackage names mostly TeX Live packages: look for a local copy with one search
-    // of the main folder instead of one per package.
-    if (dir) return null;
+  if ((ref.kind === 'sty' || ref.kind === 'cls') && !dir) {
+    // A plain \usepackage{name} is mostly a TeX Live package: look for a local copy with one
+    // search of the main folder instead of one per package. A name with a folder
+    // (\usepackage{styles/mine}) is always a project file and is looked up below.
     var styles = localStyles(ctx);
     return styles[name] ? driveText(ctx, styles[name], ref.path) : null;
   }
@@ -264,7 +272,7 @@ function driveFolder(ctx, dir) {
 //   1. images inserted in any tab of the Doc whose alt text is the name ("plot" or "plot.png")
 //   2. files in the Doc's Drive folder, e.g. \includegraphics{figures/plot} finds
 //      figures/plot.pdf|png|jpg|jpeg|svg next to the Doc; Google Drawings are exported as PDF.
-function addImage(ctx, ref) {
+function addImage(ctx, ref, quiet) {
   if (ctx.inline === null) {
     ctx.inline = {};
     ctx.tabs.forEach(function (tab) {
@@ -273,7 +281,11 @@ function addImage(ctx, ref) {
     });
   }
   var found = findInlineImage(ctx.inline, ref) || findDriveImage(ctx, ref);
-  if (!found) { ctx.missing.push({ kind: 'image', path: ref }); return; }
+  // Like LaTeX, also try the \graphicspath folders (only for names without a folder).
+  for (var g = 0; !found && ref.indexOf('/') < 0 && g < ctx.graphicsPaths.length; g++) {
+    found = findDriveImage(ctx, ctx.graphicsPaths[g] + ref);
+  }
+  if (!found) { if (!quiet) ctx.missing.push({ kind: 'image', path: ref }); return; }
   var version = found.version();
   ctx.files[found.path] = {
     version: version, text: null,
@@ -281,14 +293,34 @@ function addImage(ctx, ref) {
   };
 }
 
-// Names used in \includegraphics[...]{name}, ignoring commented-out lines.
+// Folders from \graphicspath{{figures/}{img/}}, as 'figures/', 'img/'.
+// Also \svgpath{{svgs/}} of the svg package.
+function graphicsPaths(source) {
+  var dirs = [], m, d;
+  var cmd = /\\(?:graphicspath|svgpath)\s*\{((?:\s*\{[^}]*\})*)\s*\}/g, text = stripComments(source);
+  while ((m = cmd.exec(text))) {
+    var re = /\{([^}]*)\}/g;
+    while ((d = re.exec(m[1]))) {
+      var dir = d[1].trim().replace(/^\.\//, '');
+      if (dir && dir !== './') dir = /\/$/.test(dir) ? dir : dir + '/';
+      if (dir && dir !== './' && dirs.indexOf(dir) < 0) dirs.push(dir);
+    }
+  }
+  return dirs;
+}
+
+// Names used in \includegraphics[...]{name} and \includesvg[...]{name} (svg package; the name
+// means name.svg), ignoring commented-out lines. Names built from macros
+// (\includegraphics{logo-\languagename}) cannot be resolved here and are skipped.
 function findGraphicsRefs(source) {
-  var text = source.replace(/(^|[^\\])%.*$/gm, '$1');
-  var re = /\\includegraphics\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}/g;
+  var text = stripComments(source);
+  var re = /\\include(graphics|svg)\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}/g;
   var refs = [], m;
   while ((m = re.exec(text))) {
-    var ref = m[1].trim();
-    if (ref && refs.indexOf(ref) < 0) refs.push(ref);
+    var ref = m[2].trim();
+    if (!ref || /[\\#]/.test(ref)) continue;
+    if (m[1] === 'svg' && !/\.svg$/i.test(ref)) ref += '.svg';
+    if (refs.indexOf(ref) < 0) refs.push(ref);
   }
   return refs;
 }
