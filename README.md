@@ -1,45 +1,95 @@
 # GLaTeX
 
-Developed by: Beyazit Yalcinkaya, Sina Sehlaver, and Sena Terzi.
+Write LaTeX in Google Docs and compile it to PDF in your browser. There is no server and nothing to install.
 
-GLaTeX is a collaborative LaTeX editor built on top of Google Docs. By using Google Docs, it inherits user-friendly features of Google Docs such as, version history checking, task assignment, notification, and commenting. Although some of the opponents offer these features, most of them offer these as paid. On top of these, our prominent feature is the local compilation option. GLaTeX offers its users to compile their LaTeX files locally without being interrupted by network problems. Users can also edit their LaTeX source code offline. In addition to these main features, GLaTeX offers some other features such as syntax highlighting, TeX to PDF, PDF to TeX spatial matching, and dark themed user interface which is usually preferred by developers.
+GLaTeX is a Google Docs add-on written in Google Apps Script. The Doc holds the LaTeX source, so you keep everything Google Docs offers: sharing, comments, suggestions and version history. Compiling runs on your own computer, inside the browser tab. [Siglum](https://github.com/siglum/engine) provides pdfTeX from TeX Live 2026 compiled to WebAssembly.
 
-GLaTeX consists of two main components, i.e., a Google Docs Add-On which will be available on G Suite Marketplace and a Chrome Extension which is available on Chrome Web Store. Combination of these two main components provides a rich user-experience with all functionalities offered by GLaTeX.
+Based on the original GLaTeX by Beyazit Yalcinkaya, Sina Sehlaver and Sena Terzi, which used a Chrome extension, a compile server and a local compiler.
 
-GLaTeX Add-on covers most of the main GLaTeX functionalities. Below, features provided by the GLaTeX Add-on are listed.
+## Features
 
-1. Page setup for a LaTeX-editor-like text look.
-2. LaTeX syntax highlighting.
-3. LaTeX special symbols dictionary.
-4. Standard LaTeX environments dictionary.
-5. A sidebar containing compiled PDF file.
-6. GLaTeX PDF Viewer inside the sidebar which contains following functionalities
-implemented in buttons, keyboard-mouse shortcuts, and switches.
-	* Previous-next page buttons and keyboard shortcuts.
-	* Zoom out-in buttons and keyboard shortcuts.
-	* Compilation button and keyboard shortcut.
-	* Find the PDF button and keyboard shortcut.
-	* Find in TeX keyboard-mouse combination shortcut.
-	* Download PDF button and keyboard shortcut.
-	* Server-local compilation switch.
-	* Help button.
-	* Information boxes triggered on mouse hovers for each item in the PDF viewer.
+- **Preview tab.** The PDF opens in its own browser tab next to the Doc. You can compile, zoom and download.
+- **Errors by location.** Errors are listed with the tab and line they come from, e.g. `Tab "intro", line 12`.
+- **Projects with several files:**
+  - Each tab of the Doc is a file: a tab named `intro` is `intro.tex`, and `refs.bib` is `refs.bib`. The main file is the first tab that contains `\documentclass`.
+  - `\input`, `\include`, `\subfile`, `\bibliography`, `\usepackage` and `\documentclass` also find files in the Doc's Google Drive folder and its subfolders. These can be Google Docs, `.tex`, `.bib`, `.sty` and `.cls` files, e.g. `\input{chapters/two}` or `\usepackage{styles/mine}`.
+- **Images:**
+  - `\includegraphics` takes PDF, PNG and JPG files from Drive, including subfolders and `\graphicspath`. It also takes Google Drawings, and images inserted into the Doc whose alt text is the file name.
+  - SVG files are converted to PDF in the browser, including draw.io exports. Both `\includegraphics{x.svg}` and the `svg` package's `\includesvg` work.
+- **Bibliographies.** BibTeX runs automatically. Biber is not available, so use `biblatex` with `backend=bibtex`.
+- **Code-editor look** with light and dark themes:
+  - Every line is set in a monospaced font, and the page is pageless with a light or dark background.
+  - LaTeX tabs get syntax highlighting for commands, braces, environments, maths, comments and verbatim/listings.
+  - `.bib` tabs get BibTeX highlighting.
+  - The preview tab colours all tabs when it opens. After that it recolours only the lines that changed.
+- **Menus** for Greek letters, arrows, relations and other symbols, and for standard environments.
 
-GLaTeX Add-on is implemented with Google Apps Script (a variation of Javascript adapted for extending Google services), HTML, and Javascript. Google Apps Script codes are executed on Google servers and HTML-Javascript codes are executed on the browsers. Communication between these two components is ensured by special Google API function calls and the communication with the server is provided by HTTP GET-POST requests.
+## Setup
 
-GLaTeX Extension is Google Chrome Extension available on the Chrome Web Store. It assists GLaTeX Add-on to achieve several essential features of the GLaTeX. These features provided by the GLaTeX Extension are listed.
+GLaTeX is a container-bound Apps Script project. The files are in [`add-on/`](add-on/).
 
-1. Increases the size of the sidebar containing compiled PDF files.
-2. Enables local compilation.
-3. Offers light and dark themes for Google Docs.
+1. Open the Google Doc and go to **Extensions > Apps Script**.
+2. Create the project files and paste in the contents from `add-on/`:
+   - `Code.gs`
+   - `Highlight.gs` (add it with **+ > Script**)
+   - `preview.html` (add it with **+ > HTML**)
+   - `appsscript.json` (to see this file, enable **Project Settings > Show "appsscript.json" manifest file**)
 
-GLaTeX Extension is implemented with HTML, Javascript, Python, and Bash. HTML-Javascript is used for the browser interface of the extension and for the dark theme. Python is used for implementing a local server on the user machine. This local server receives requests from GLaTeX Add-on and serves for all functionalities just like GLaTeX server. Bash is used in the installation script of the local server. The installation script installs all requirements, compiles the local server implementation, and takes care of all adjustments for execution of the local server.
+   The manifest turns on the Google Docs API (the "Docs" advanced service), which sets the page colour.
+3. Deploy the preview as a web app: **Deploy > New deployment > Web app**.
+   - Set "Execute as" to **User accessing the web app**.
+   - Set "Who has access" to **Anyone with a Google account**.
+4. Copy the web app URL (ending in `/exec`) into `WEB_APP_URL` near the top of the preview section in `Code.gs`, then save.
+   - A `/dev` URL from **Deploy > Test deployments** also works, but only for people who can edit the script. It always runs the latest saved code.
+5. Reload the Doc and choose **Extensions > GLaTeX > Start GLaTeX**. Accept the permissions prompt.
 
-Integration of these two components of the GLaTeX provides all promised functionalities for Linux and MacOS users.
+## Usage
 
-For more information see [GLaTeX webpage](https://senior.ceng.metu.edu.tr/2020/glatex/).
+- **Start GLaTeX** applies the editor look and opens the preview tab.
+- **Open preview** opens the preview tab again.
+- Keep the preview tab visible next to the Doc. It compiles and keeps the syntax colours up to date while it is open.
+- The first compile downloads the TeX engine and fonts, which takes a little longer. They are cached in the browser afterwards.
+- Keyboard shortcuts in the preview tab:
 
-## Contributing
+  | Action | Shortcut |
+  | --- | --- |
+  | Compile | Ctrl+S or Ctrl+Enter |
+  | Download | Ctrl+D |
+  | Zoom | Ctrl+− and Ctrl++ |
 
-GLaTeX is open for Contribution and it is encouraged. You can send us ansing [email](mailto:glatex22@gmail.com) if you have any questions.
+- The ☾/☀ button in the preview, or **Light theme** / **Dark theme** in the menu, switches the Doc's theme.
 
+### Recommended Google Docs settings
+
+Docs' typing helpers change LaTeX source. Turn these off under **Tools > Preferences**:
+
+- Automatically capitalise words
+- Use smart quotes
+- Automatically detect lists
+- Automatic substitution, e.g. `--` → `–`
+
+Under **Tools > Spelling and grammar** you may also want to switch off the checks. They cannot be limited to prose, so they mark commands too.
+
+## Limitations
+
+- **Compiler:**
+  - Only pdfLaTeX. There is no shell-escape, so `minted`, `pythontex` and external tools do not work.
+  - No Biber.
+  - Packages are downloaded from CDNs on first use, so you need an internet connection.
+- **Live updates:**
+  - Google Docs gives scripts no "on edit" event, so the preview tab checks for changes every few seconds. Highlighting only updates while the preview is open, and browsers slow down background tabs.
+  - The first colouring of a long document takes a while.
+  - Recoloured lines lose bold, italic, underline and highlight colours, which LaTeX ignores anyway.
+- **Sharing:** the preview needs the permissions in `appsscript.json` on first use. A public Google Workspace Marketplace listing would need Google's OAuth verification, because the Drive read-only scope is restricted.
+
+## How it works
+
+| Part | Runs on | Role |
+| --- | --- | --- |
+| `Code.gs` | Google's servers | Menus; serves the preview web app (`doGet`); collects the project's files (tabs, Drive files, images) for the compiler, sending only files that changed since the last compile |
+| `Highlight.gs` | Google's servers | Theme and editor look; line-by-line LaTeX and BibTeX syntax highlighting |
+| `preview.html` | Your browser | Runs pdfTeX/BibTeX via Siglum in a Web Worker, converts SVGs with svg2pdf.js, and shows the PDF with pdf.js |
+
+## License
+
+See [LICENSE](LICENSE).

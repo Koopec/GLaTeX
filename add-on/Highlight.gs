@@ -39,9 +39,10 @@ function setTheme(docId, name) {
   var doc = DocumentApp.openById(docId);
   var pt = function (n) { return { magnitude: n, unit: 'PT' }; };
   var bg = hexToRgb(THEMES[theme].background);
-  var requests = allTabs(doc).map(function (tab) {
+  var tabs = documentTabs(doc);   // (Code.gs)
+  var requests = tabs.map(function (tab) {
     return { updateDocumentStyle: {
-      tabId: tab.id,
+      tabId: tab.id || undefined,
       documentStyle: {
         background: { color: { color: { rgbColor: bg } } },
         marginTop: pt(24), marginBottom: pt(24), marginLeft: pt(24), marginRight: pt(24)
@@ -52,8 +53,8 @@ function setTheme(docId, name) {
   Docs.Documents.batchUpdate({ requests: requests }, docId);
   try {
     // Pageless: one long page, like an editor. Skipped if this Docs API version lacks it.
-    Docs.Documents.batchUpdate({ requests: allTabs(doc).map(function (tab) {
-      return { updateDocumentStyle: { tabId: tab.id,
+    Docs.Documents.batchUpdate({ requests: tabs.map(function (tab) {
+      return { updateDocumentStyle: { tabId: tab.id || undefined,
         documentStyle: { documentFormat: { documentMode: 'PAGELESS' } }, fields: 'documentFormat' } };
     }) }, docId);
   } catch (e) { /* keep pages */ }
@@ -99,12 +100,12 @@ function highlightDoc(docId, budgetMs) {
     var themeName = getTheme(docId), theme = THEMES[themeName];
     var cache = CacheService.getUserCache();
     var painted = 0, more = false;
-    var tabs = allTabs(doc);
+    var tabs = documentTabs(doc);
     for (var k = 0; k < tabs.length && !more; k++) {
       var tab = tabs[k];
       var key = 'glatex-hl:' + docId + ':' + tab.id;
       var body = tab.body;
-      var whole = hashText(HIGHLIGHT_VERSION + themeName + body.getText());
+      var whole = hashText(HIGHLIGHT_VERSION + themeName + tab.text);
       var saved = null;
       try { saved = JSON.parse(cache.get(key) || 'null'); } catch (e) { saved = null; }
       if (saved && saved.whole === whole) continue;           // tab unchanged since last time
@@ -154,7 +155,7 @@ function highlightDoc(docId, budgetMs) {
 // Forget what was coloured, so the next highlight() repaints everything.
 function resetHighlight(docId) {
   var doc = DocumentApp.openById(docId);
-  CacheService.getUserCache().removeAll(allTabs(doc).map(function (tab) {
+  CacheService.getUserCache().removeAll(documentTabs(doc).map(function (tab) {
     return 'glatex-hl:' + docId + ':' + tab.id;
   }));
 }
@@ -177,21 +178,6 @@ function paintLine(para, text, ranges, theme) {
   for (var r = 0; r < ranges.length; r++) {
     t.setForegroundColor(ranges[r][0], ranges[r][1] - 1, theme[ranges[r][2]]);
   }
-}
-
-// All document tabs (nested ones too) with their Docs API id.
-function allTabs(doc) {
-  var out = [];
-  var walk = function (tabs) {
-    tabs.forEach(function (tab) {
-      if (tab.getType() === DocumentApp.TabType.DOCUMENT_TAB) {
-        out.push({ id: tab.getId(), title: tab.getTitle().trim(), body: tab.asDocumentTab().getBody() });
-      }
-      walk(tab.getChildTabs());
-    });
-  };
-  walk(doc.getTabs());
-  return out;
 }
 
 function hashText(s) {   // FNV-1a, 32 bit

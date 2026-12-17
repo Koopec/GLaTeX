@@ -80,6 +80,9 @@
 
     $('docName').textContent = DOC_NAME || '';
     const setStatus = text => { $('status').textContent = text; };
+    // Call a function in Code.gs / Highlight.gs.
+    const run = (fn, ...args) => new Promise((resolve, reject) =>
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args));
 
     // ---------- Engine ----------
     // A Worker must be same-origin, so load cross-origin worker code through a Blob URL.
@@ -127,8 +130,7 @@
     function getProject() {
       const known = {};
       for (const [path, f] of Object.entries(fileCache)) known[path] = f.version;
-      return new Promise((resolve, reject) =>
-        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getProject(DOC_ID, known));
+      return run('getProject', DOC_ID, known);
     }
 
     function base64ToBytes(b64) {
@@ -459,8 +461,6 @@
     // call colours all tabs. Browsers slow timers down in background tabs, so keep this tab
     // visible (e.g. side by side with the Doc) for quick updates.
     const HIGHLIGHT_EVERY_MS = 3000;
-    const run = (fn, ...args) => new Promise((resolve, reject) =>
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args));
     let theme = null;
 
     function showTheme(name) {

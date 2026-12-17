@@ -69,20 +69,21 @@ function getProject(docId, known) {
   };
 }
 
-// All document tabs, including nested ones, in the order they appear.
+// All document tabs, including nested ones, in the order they appear:
+// [{ id (for the Docs API; null for a Doc without tabs), title, body, text }].
 function documentTabs(doc) {
   var out = [];
   var walk = function (tabs) {
     tabs.forEach(function (tab) {
       if (tab.getType() === DocumentApp.TabType.DOCUMENT_TAB) {
         var body = tab.asDocumentTab().getBody();
-        out.push({ title: tab.getTitle().trim(), body: body, text: normalizeText(body.getText()) });
+        out.push({ id: tab.getId(), title: tab.getTitle().trim(), body: body, text: normalizeText(body.getText()) });
       }
       walk(tab.getChildTabs());
     });
   };
   walk(doc.getTabs());
-  if (!out.length) out.push({ title: doc.getName(), body: doc.getBody(), text: normalizeText(doc.getBody().getText()) });
+  if (!out.length) out.push({ id: null, title: doc.getName(), body: doc.getBody(), text: normalizeText(doc.getBody().getText()) });
   return out;
 }
 
@@ -438,36 +439,10 @@ function openPreview() {
 }
 
 
-function auth() {
-  return ScriptApp.getOAuthToken();
-}
 
 
-function findInPDF() {
-  var cursorText = DocumentApp.getActiveDocument().getCursor().getSurroundingText().getText();
-  var body = DocumentApp.getActiveDocument().getBody().getParagraphs();
-  var lineNumber = 0;
-  for (lineNumber = 0; lineNumber < body.length; lineNumber++) {
-    par = body[lineNumber].getText();
-    if (par == cursorText) {
-      break;
-    }
-  }
-  return lineNumber;
-}
 
-function highlightLine(lineNumber) {
-  var line = Number(lineNumber) - 1;
-  var doc = DocumentApp.getActiveDocument();
-  doc.setCursor(doc.newPosition(doc.getBody().getParagraphs()[line], 0));
-  return doc.getBody().getParagraphs()[line].editAsText().setBackgroundColor("#FFFF00");
-}
 
-function unhighlightLine(lineNumber) {
-  var line = Number(lineNumber) - 1;
-  var doc = DocumentApp.getActiveDocument();
-  return doc.getBody().getParagraphs()[line].editAsText().setBackgroundColor(null);
-}
 
 // Menu item: give every tab the code-editor look (keeping the current theme), then open the
 // preview tab, which colours the LaTeX and keeps the colours up to date while it is open.
@@ -478,121 +453,142 @@ function startGLaTeX() {
   openPreview();
 }
 
-function symbolDict915(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Gamma").setAttributes(colorCmd);}
-function symbolDict916(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Delta").setAttributes(colorCmd);}
-function symbolDict920(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Theta").setAttributes(colorCmd);}
-function symbolDict923(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Lambda").setAttributes(colorCmd);}
-function symbolDict926(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Xi").setAttributes(colorCmd);}
-function symbolDict928(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Pi").setAttributes(colorCmd);}
-function symbolDict931(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Sigma").setAttributes(colorCmd);}
-function symbolDict933(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Upsilon").setAttributes(colorCmd);}
-function symbolDict934(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Phi").setAttributes(colorCmd);}
-function symbolDict936(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Psi").setAttributes(colorCmd);}
-function symbolDict937(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Omega").setAttributes(colorCmd);}
-function symbolDict945(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\alpha").setAttributes(colorCmd);}
-function symbolDict946(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\beta").setAttributes(colorCmd);}
-function symbolDict947(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\gamma").setAttributes(colorCmd);}
-function symbolDict948(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\delta").setAttributes(colorCmd);}
-function symbolDict949(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\epsilon").setAttributes(colorCmd);}
-function symbolDict950(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\zeta").setAttributes(colorCmd);}
-function symbolDict951(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\eta").setAttributes(colorCmd);}
-function symbolDict952(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\theta").setAttributes(colorCmd);}
-function symbolDict953(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\iota").setAttributes(colorCmd);}
-function symbolDict954(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\kappa").setAttributes(colorCmd);}
-function symbolDict955(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\lambda").setAttributes(colorCmd);}
-function symbolDict956(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\mu").setAttributes(colorCmd);}
-function symbolDict957(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\nu").setAttributes(colorCmd);}
-function symbolDict958(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\xi").setAttributes(colorCmd);}
-function symbolDict960(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\pi").setAttributes(colorCmd);}
-function symbolDict961(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\rho").setAttributes(colorCmd);}
-function symbolDict963(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\sigma").setAttributes(colorCmd);}
-function symbolDict964(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\tau").setAttributes(colorCmd);}
-function symbolDict965(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\upsilon").setAttributes(colorCmd);}
-function symbolDict966(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\phi").setAttributes(colorCmd);}
-function symbolDict967(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\chi").setAttributes(colorCmd);}
-function symbolDict968(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\psi").setAttributes(colorCmd);}
-function symbolDict969(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\omega").setAttributes(colorCmd);}
-function symbolDict8592(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\leftarrow").setAttributes(colorCmd);}
-function symbolDict8593(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\uparrow").setAttributes(colorCmd);}
-function symbolDict8594(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\rightarrow").setAttributes(colorCmd);}
-function symbolDict8595(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\downarrow").setAttributes(colorCmd);}
-function symbolDict8596(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\leftrightarrow").setAttributes(colorCmd);}
-function symbolDict8597(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\updownarrow").setAttributes(colorCmd);}
-function symbolDict8598(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\nwarrow").setAttributes(colorCmd);}
-function symbolDict8599(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\nearrow").setAttributes(colorCmd);}
-function symbolDict8600(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\searrow").setAttributes(colorCmd);}
-function symbolDict8601(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\swarrow").setAttributes(colorCmd);}
-function symbolDict8656(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Leftarrow").setAttributes(colorCmd);}
-function symbolDict8657(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Uparrow").setAttributes(colorCmd);}
-function symbolDict8658(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Rightarrow").setAttributes(colorCmd);}
-function symbolDict8659(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Downarrow").setAttributes(colorCmd);}
-function symbolDict8660(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Leftrightarrow").setAttributes(colorCmd);}
-function symbolDict8661(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\Updownarrow").setAttributes(colorCmd);}
-function symbolDict8652(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\rightleftharpoons").setAttributes(colorCmd);}
-function symbolDict8734(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\infty").setAttributes(colorCmd);}
-function symbolDict8704(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\forall").setAttributes(colorCmd);}
-function symbolDict8706(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\partial").setAttributes(colorCmd);}
-function symbolDict8707(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\exists").setAttributes(colorCmd);}
-function symbolDict8708(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\nexists").setAttributes(colorCmd);}
-function symbolDict8709(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\varnothing").setAttributes(colorCmd);}
-function symbolDict8710(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\triangle").setAttributes(colorCmd);}
-function symbolDict8711(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\nabla").setAttributes(colorCmd);}
-function symbolDict8712(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\in").setAttributes(colorCmd);}
-function symbolDict8713(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\notin").setAttributes(colorCmd);}
-function symbolDict8719(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\prod").setAttributes(colorCmd);}
-function symbolDict8721(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\sum").setAttributes(colorCmd);}
-function symbolDict8730(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\sqrt{}").setAttributes(colorCmd);}
-function symbolDict8747(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\int").setAttributes(colorCmd);}
-function symbolDict8748(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\iint").setAttributes(colorCmd);}
-function symbolDict8749(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\iiint").setAttributes(colorCmd);}
-function symbolDict8750(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\oint").setAttributes(colorCmd);}
-function symbolDict8751(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\oiint").setAttributes(colorCmd);}
-function symbolDict8752(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\oiiint").setAttributes(colorCmd);}
-function symbolDict8764(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\tilde").setAttributes(colorCmd);}
-function symbolDictlim(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\lim").setAttributes(colorCmd);}
-function symbolDict8723(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\pm").setAttributes(colorCmd);}
-function symbolDict8743(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\wedge").setAttributes(colorCmd);}
-function symbolDict8744(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\vee").setAttributes(colorCmd);}
-function symbolDict8745(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\cap").setAttributes(colorCmd);}
-function symbolDict8746(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\cup").setAttributes(colorCmd);}
-function symbolDict247(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\div").setAttributes(colorCmd);}
-function symbolDict215(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\times").setAttributes(colorCmd);}
-function symbolDict8773(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\cong").setAttributes(colorCmd);}
-function symbolDict8801(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\equiv").setAttributes(colorCmd);}
-function symbolDict8804(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\leq").setAttributes(colorCmd);}
-function symbolDict8805(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\geq").setAttributes(colorCmd);}
-function symbolDict8834(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\subset").setAttributes(colorCmd);}
-function symbolDict8835(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\supset").setAttributes(colorCmd);}
-function symbolDict8838(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\subseteq").setAttributes(colorCmd);}
-function symbolDict8839(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\supseteq").setAttributes(colorCmd);}
-function symbolDict8853(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\oplus").setAttributes(colorCmd);}
-function symbolDict8855(){var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262'; DocumentApp.getActiveDocument().getCursor().insertText("\\otimes").setAttributes(colorCmd);}
+// Symbol Dictionary / LaTeX Environments menus: insert text at the cursor. Commands get the
+// theme's command colour right away; the preview tab recolours the line properly anyway.
+function insertCommand(text) {
+  var doc = DocumentApp.getActiveDocument();
+  var inserted = insertAtCursor(doc, text);
+  if (inserted) inserted.setForegroundColor(THEMES[getTheme(doc.getId())].command);
+}
 
-function envArray(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{array}{}\n\n\\end{array}");}
-function envCenter(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{center}\n\n\\end{center}");}
-function envDesc(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{description}\n\\item\n\\end{description}");}
-function envEnum(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{enumerate}\n\item\n\\end{enumerate}");}
-function envEqnArray(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{eqnarray}\n\n\\end{eqnarray}");}
-function envEqn(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{equation}\n\n\\end{equation}");}
-function envEqns(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{equation*}\n\n\\end{equation*}");}
-function envFig(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{figure}[]\n\n\\end{figure}");}
-function envFlushL(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{flushleft}\n\n\\end{flushleft}");}
-function envFlushR(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{flushright}\n\n\\end{flushright}");}
-function envItem(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{itemize}\n\n\\end{itemize}");}
-function envList(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{list}{}{}\n\n\\end{list}");}
-function envMiniPage(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{minipage}[]{}\n\n\\end{minipage}");}
-function envPic(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{picture}(,)(,)\n\n\\end{picture}");}
-function envQuotation(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{quotation}\n\n\\end{quotation}");}
-function envQuote(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{quote}\n\n\\end{quote}");}
-function envTabbing(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{tabbing}\n\n\\end{tabbing}");}
-function envTable(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{table}[]\n\n\\end{table}");}
-function envTabular(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{tabular}[]{}\n\n\\end{tabular}");}
-function envTabulars(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{tabular*}{}[]{}\n\n\\end{tabular*}");}
-function envBib(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{thebibliography}{}\n\\bibitem[]{}\n\\end{thebibliography}");}
-function envTheorem(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{theorem}\n\n\\end{theorem}");}
-function envTitlePage(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{titlepage}\n\n\\end{titlepage}");}
-function envVerbatim(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{verbatim}\n\n\\end{verbatim}");}
-function envVerse(){DocumentApp.getActiveDocument().getCursor().insertText("\\begin{verse}\n\n\\end{verse}");}
+function insertEnvironment(text) {
+  insertAtCursor(DocumentApp.getActiveDocument(), text);
+}
+
+function insertAtCursor(doc, text) {
+  var cursor = doc.getCursor();
+  var inserted = cursor ? cursor.insertText(text) : null;
+  if (!inserted) {
+    DocumentApp.getUi().alert('Click where the text should go first (without selecting text), then choose the menu item again.');
+  }
+  return inserted;
+}
+
+function symbolDict915() { insertCommand("\\Gamma"); }
+function symbolDict916() { insertCommand("\\Delta"); }
+function symbolDict920() { insertCommand("\\Theta"); }
+function symbolDict923() { insertCommand("\\Lambda"); }
+function symbolDict926() { insertCommand("\\Xi"); }
+function symbolDict928() { insertCommand("\\Pi"); }
+function symbolDict931() { insertCommand("\\Sigma"); }
+function symbolDict933() { insertCommand("\\Upsilon"); }
+function symbolDict934() { insertCommand("\\Phi"); }
+function symbolDict936() { insertCommand("\\Psi"); }
+function symbolDict937() { insertCommand("\\Omega"); }
+function symbolDict945() { insertCommand("\\alpha"); }
+function symbolDict946() { insertCommand("\\beta"); }
+function symbolDict947() { insertCommand("\\gamma"); }
+function symbolDict948() { insertCommand("\\delta"); }
+function symbolDict949() { insertCommand("\\epsilon"); }
+function symbolDict950() { insertCommand("\\zeta"); }
+function symbolDict951() { insertCommand("\\eta"); }
+function symbolDict952() { insertCommand("\\theta"); }
+function symbolDict953() { insertCommand("\\iota"); }
+function symbolDict954() { insertCommand("\\kappa"); }
+function symbolDict955() { insertCommand("\\lambda"); }
+function symbolDict956() { insertCommand("\\mu"); }
+function symbolDict957() { insertCommand("\\nu"); }
+function symbolDict958() { insertCommand("\\xi"); }
+function symbolDict960() { insertCommand("\\pi"); }
+function symbolDict961() { insertCommand("\\rho"); }
+function symbolDict963() { insertCommand("\\sigma"); }
+function symbolDict964() { insertCommand("\\tau"); }
+function symbolDict965() { insertCommand("\\upsilon"); }
+function symbolDict966() { insertCommand("\\phi"); }
+function symbolDict967() { insertCommand("\\chi"); }
+function symbolDict968() { insertCommand("\\psi"); }
+function symbolDict969() { insertCommand("\\omega"); }
+function symbolDict8592() { insertCommand("\\leftarrow"); }
+function symbolDict8593() { insertCommand("\\uparrow"); }
+function symbolDict8594() { insertCommand("\\rightarrow"); }
+function symbolDict8595() { insertCommand("\\downarrow"); }
+function symbolDict8596() { insertCommand("\\leftrightarrow"); }
+function symbolDict8597() { insertCommand("\\updownarrow"); }
+function symbolDict8598() { insertCommand("\\nwarrow"); }
+function symbolDict8599() { insertCommand("\\nearrow"); }
+function symbolDict8600() { insertCommand("\\searrow"); }
+function symbolDict8601() { insertCommand("\\swarrow"); }
+function symbolDict8656() { insertCommand("\\Leftarrow"); }
+function symbolDict8657() { insertCommand("\\Uparrow"); }
+function symbolDict8658() { insertCommand("\\Rightarrow"); }
+function symbolDict8659() { insertCommand("\\Downarrow"); }
+function symbolDict8660() { insertCommand("\\Leftrightarrow"); }
+function symbolDict8661() { insertCommand("\\Updownarrow"); }
+function symbolDict8652() { insertCommand("\\rightleftharpoons"); }
+function symbolDict8734() { insertCommand("\\infty"); }
+function symbolDict8704() { insertCommand("\\forall"); }
+function symbolDict8706() { insertCommand("\\partial"); }
+function symbolDict8707() { insertCommand("\\exists"); }
+function symbolDict8708() { insertCommand("\\nexists"); }
+function symbolDict8709() { insertCommand("\\varnothing"); }
+function symbolDict8710() { insertCommand("\\triangle"); }
+function symbolDict8711() { insertCommand("\\nabla"); }
+function symbolDict8712() { insertCommand("\\in"); }
+function symbolDict8713() { insertCommand("\\notin"); }
+function symbolDict8719() { insertCommand("\\prod"); }
+function symbolDict8721() { insertCommand("\\sum"); }
+function symbolDict8730() { insertCommand("\\sqrt{}"); }
+function symbolDict8747() { insertCommand("\\int"); }
+function symbolDict8748() { insertCommand("\\iint"); }
+function symbolDict8749() { insertCommand("\\iiint"); }
+function symbolDict8750() { insertCommand("\\oint"); }
+function symbolDict8751() { insertCommand("\\oiint"); }
+function symbolDict8752() { insertCommand("\\oiiint"); }
+function symbolDict8764() { insertCommand("\\tilde"); }
+function symbolDictlim() { insertCommand("\\lim"); }
+function symbolDict8723() { insertCommand("\\pm"); }
+function symbolDict8743() { insertCommand("\\wedge"); }
+function symbolDict8744() { insertCommand("\\vee"); }
+function symbolDict8745() { insertCommand("\\cap"); }
+function symbolDict8746() { insertCommand("\\cup"); }
+function symbolDict247() { insertCommand("\\div"); }
+function symbolDict215() { insertCommand("\\times"); }
+function symbolDict8773() { insertCommand("\\cong"); }
+function symbolDict8801() { insertCommand("\\equiv"); }
+function symbolDict8804() { insertCommand("\\leq"); }
+function symbolDict8805() { insertCommand("\\geq"); }
+function symbolDict8834() { insertCommand("\\subset"); }
+function symbolDict8835() { insertCommand("\\supset"); }
+function symbolDict8838() { insertCommand("\\subseteq"); }
+function symbolDict8839() { insertCommand("\\supseteq"); }
+function symbolDict8853() { insertCommand("\\oplus"); }
+function symbolDict8855() { insertCommand("\\otimes"); }
+
+function envArray() { insertEnvironment("\\begin{array}{}\n\n\\end{array}"); }
+function envCenter() { insertEnvironment("\\begin{center}\n\n\\end{center}"); }
+function envDesc() { insertEnvironment("\\begin{description}\n\\item\n\\end{description}"); }
+function envEnum() { insertEnvironment("\\begin{enumerate}\n\\item\n\\end{enumerate}"); }
+function envEqnArray() { insertEnvironment("\\begin{eqnarray}\n\n\\end{eqnarray}"); }
+function envEqn() { insertEnvironment("\\begin{equation}\n\n\\end{equation}"); }
+function envEqns() { insertEnvironment("\\begin{equation*}\n\n\\end{equation*}"); }
+function envFig() { insertEnvironment("\\begin{figure}[]\n\n\\end{figure}"); }
+function envFlushL() { insertEnvironment("\\begin{flushleft}\n\n\\end{flushleft}"); }
+function envFlushR() { insertEnvironment("\\begin{flushright}\n\n\\end{flushright}"); }
+function envItem() { insertEnvironment("\\begin{itemize}\n\n\\end{itemize}"); }
+function envList() { insertEnvironment("\\begin{list}{}{}\n\n\\end{list}"); }
+function envMiniPage() { insertEnvironment("\\begin{minipage}[]{}\n\n\\end{minipage}"); }
+function envPic() { insertEnvironment("\\begin{picture}(,)(,)\n\n\\end{picture}"); }
+function envQuotation() { insertEnvironment("\\begin{quotation}\n\n\\end{quotation}"); }
+function envQuote() { insertEnvironment("\\begin{quote}\n\n\\end{quote}"); }
+function envTabbing() { insertEnvironment("\\begin{tabbing}\n\n\\end{tabbing}"); }
+function envTable() { insertEnvironment("\\begin{table}[]\n\n\\end{table}"); }
+function envTabular() { insertEnvironment("\\begin{tabular}[]{}\n\n\\end{tabular}"); }
+function envTabulars() { insertEnvironment("\\begin{tabular*}{}[]{}\n\n\\end{tabular*}"); }
+function envBib() { insertEnvironment("\\begin{thebibliography}{}\n\\bibitem[]{}\n\\end{thebibliography}"); }
+function envTheorem() { insertEnvironment("\\begin{theorem}\n\n\\end{theorem}"); }
+function envTitlePage() { insertEnvironment("\\begin{titlepage}\n\n\\end{titlepage}"); }
+function envVerbatim() { insertEnvironment("\\begin{verbatim}\n\n\\end{verbatim}"); }
+function envVerse() { insertEnvironment("\\begin{verse}\n\n\\end{verse}"); }
 
 function onOpen(e) {
   var ui = DocumentApp.getUi();
@@ -609,7 +605,7 @@ function onOpen(e) {
   greeksUpper.addItem(String.fromCharCode(923), "symbolDict923");
   greeksUpper.addItem(String.fromCharCode(926), "symbolDict926");
   greeksUpper.addItem(String.fromCharCode(928), "symbolDict928");
-  greeksUpper.addItem(String.fromCharCode(931), "symbolDict932");
+  greeksUpper.addItem(String.fromCharCode(931), "symbolDict931");
   greeksUpper.addItem(String.fromCharCode(933), "symbolDict933");
   greeksUpper.addItem(String.fromCharCode(934), "symbolDict934");
   greeksUpper.addItem(String.fromCharCode(936), "symbolDict936");
@@ -666,10 +662,7 @@ function onOpen(e) {
   relations.addItem(String.fromCharCode(8853), "symbolDict8853");
   relations.addItem(String.fromCharCode(8855), "symbolDict8855");
   var symDict = ui.createMenu("Symbol Dictionary").addSubMenu(greeks).addSubMenu(arrows).addSubMenu(miscellaneous).addSubMenu(relations);
-  
-  
-  
-  
+
   var envs = ui.createMenu("LaTeX Environments");
   envs.addItem("array", "envArray");
   envs.addItem("center", "envCenter");
