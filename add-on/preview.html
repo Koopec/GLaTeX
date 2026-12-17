@@ -27,6 +27,14 @@
       #viewport { flex: 1; overflow: auto; padding: 8px; background: #e8e8e8; }
       #viewport canvas { display: block; margin: 0 auto 8px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
       #placeholder { color: #666; text-align: center; margin: 40px 8px; }
+      #highlightStatus { font-size: 11px; opacity: 0.7; white-space: nowrap; }
+
+      /* Dark theme (follows the Doc's theme) */
+      body.dark, body.dark #viewport { background: #181818; color: #ccc; }
+      body.dark #toolbar { background: #252526; }
+      body.dark #placeholder { color: #999; }
+      body.dark #errors { background: #3b1d1d; color: #f2b8b5; border-bottom-color: #5c2b29; }
+      body.dark #viewport canvas { box-shadow: 0 1px 6px rgba(0,0,0,0.8); }
     </style>
   </head>
   <body>
@@ -36,7 +44,9 @@
         <button id="btnZoomOut" title="Zoom out (Ctrl+-)">&#8722;</button>
         <button id="btnZoomIn"  title="Zoom in (Ctrl++)">&#43;</button>
         <button id="btnDownload" title="Download PDF (Ctrl+D)" disabled>&#8615;</button>
+        <button id="btnTheme" title="Switch the Doc between light and dark theme" disabled>&#9790;</button>
         <span id="docName"></span>
+        <span id="highlightStatus"></span>
         <span id="status">Loading compiler…</span>
       </div>
       <pre id="errors"></pre>
@@ -442,6 +452,51 @@
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
+
+    // ---------- Syntax highlighting in the Doc ----------
+    // Scripts get no "on edit" event from Google Docs. While this tab is open it asks Apps
+    // Script (Highlight.gs) every few seconds to recolour the lines that changed; the first
+    // call colours all tabs. Browsers slow timers down in background tabs, so keep this tab
+    // visible (e.g. side by side with the Doc) for quick updates.
+    const HIGHLIGHT_EVERY_MS = 3000;
+    const run = (fn, ...args) => new Promise((resolve, reject) =>
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args));
+    let theme = null;
+
+    function showTheme(name) {
+      theme = name;
+      document.body.classList.toggle('dark', name === 'dark');
+      $('btnTheme').innerHTML = name === 'dark' ? '&#9788;' : '&#9790;';   // sun / moon
+      $('btnTheme').title = name === 'dark' ? 'Switch the Doc to the light theme' : 'Switch the Doc to the dark theme';
+      $('btnTheme').disabled = false;
+    }
+
+    async function highlightLoop() {
+      for (;;) {
+        try {
+          const r = await run('highlight', DOC_ID);
+          if (r.theme && r.theme !== theme) showTheme(r.theme);
+          if (r.more) { $('highlightStatus').textContent = 'Colouring…'; continue; }   // big Doc: go on
+          $('highlightStatus').textContent = '';
+        } catch (err) {
+          $('highlightStatus').textContent = 'Colouring failed';
+          $('highlightStatus').title = String(err && err.message || err);
+        }
+        await new Promise(r => setTimeout(r, HIGHLIGHT_EVERY_MS));
+      }
+    }
+
+    $('btnTheme').onclick = async () => {
+      const next = theme === 'dark' ? 'light' : 'dark';
+      $('btnTheme').disabled = true;
+      $('highlightStatus').textContent = 'Switching theme…';
+      try { showTheme(await run('setTheme', DOC_ID, next)); }
+      catch (err) { $('highlightStatus').textContent = 'Theme failed: ' + (err && err.message || err); }
+      $('btnTheme').disabled = false;   // the loop recolours everything in the new theme
+    };
+
+    $('highlightStatus').textContent = 'Colouring…';
+    highlightLoop();
 
     // ---------- Wiring ----------
     $('btnCompile').onclick = compile;

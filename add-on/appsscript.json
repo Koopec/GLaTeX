@@ -1,6 +1,14 @@
 {
-  "timeZone": "Europe/Kaliningrad",
-  "dependencies": {},
+  "timeZone": "Europe/Amsterdam",
+  "dependencies": {
+    "enabledAdvancedServices": [
+      {
+        "userSymbol": "Docs",
+        "serviceId": "docs",
+        "version": "v1"
+      }
+    ]
+  },
   "exceptionLogging": "STACKDRIVER",
   "oauthScopes": [
     "https://www.googleapis.com/auth/documents",

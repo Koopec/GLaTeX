@@ -437,79 +437,11 @@ function openPreview() {
   ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(260).setHeight(70), 'GLaTeX');
 }
 
-function setupPage() {
-  // Only change the look; never rewrite the text (blank lines are paragraph breaks in LaTeX).
-  var body = DocumentApp.getActiveDocument().getBody();
-  body.editAsText().setFontSize(10);
-  body.editAsText().setFontFamily('Georgia');
-  body.setMarginTop(10);
-  body.setMarginBottom(10);
-  body.setMarginLeft(10);
-  body.setMarginRight(10);
-}
 
 function auth() {
   return ScriptApp.getOAuthToken();
 }
 
-function colorSyntax() {
-  var body = DocumentApp.getActiveDocument().getBody();
-  var text = body.getText(); DocumentApp.getActiveDocument().get
-  var colorCmd = {}; colorCmd[DocumentApp.Attribute.FOREGROUND_COLOR] = '#003262';
-  var colorEqn = {}; colorEqn[DocumentApp.Attribute.FOREGROUND_COLOR] = '#008000';
-  var colorCmt = {}; colorCmt[DocumentApp.Attribute.FOREGROUND_COLOR] = '#DC143C';
-  var colorCurly = {}; colorCurly[DocumentApp.Attribute.FOREGROUND_COLOR] = '#C4820F';
-  var startCmd = -1;
-  var startEqn = -1;
-  var startCmt = -1;
-  var i;
-  for (i=0; i<text.length; ++i) {
-    if (text[i] == '\\') {
-      if (startCmd == -1) {
-        startCmd = i;
-      }
-    } else if (text[i] == '{') {
-      if (startCmd != -1) {
-        body.editAsText().setAttributes(startCmd, i - 1, colorCmd);
-        startCmd = -1;
-      }
-      body.editAsText().setAttributes(i, i, colorCurly);
-    } else if (text[i] == '}') {
-      body.editAsText().setAttributes(i, i, colorCurly);
-    } else if (text[i] == "$") {
-      if (startEqn != -1) {
-        body.editAsText().setAttributes(startEqn, i + 1, colorEqn);
-        startEqn = -1;
-      } else {
-        startEqn = i;
-      }
-    } else if (text[i] == "%") {
-      startCmt = i;
-    }  else if (text[i] == "\n") {
-      if (startCmt != -1) {
-        body.editAsText().setAttributes(startCmt, i - 1, colorCmt);
-        startCmt =-1;
-      } else if (startCmd != -1) {
-        body.editAsText().setAttributes(startCmd, i - 1, colorCmd);
-        startCmd = -1;
-      }
-    } else if (text[i] == ' '
-            || text[i] == '\f'
-            || text[i] == '\r'
-            || text[i] == '\t'
-            || text[i] == '\v') {
-      if (startCmd != -1) {
-        body.editAsText().setAttributes(startCmd, i - 1, colorCmd);
-        startCmd = -1;
-      }
-    } else if (!/^[a-zA-Z]$/.test(text[i])) {
-      if (startCmd != -1) {
-        body.editAsText().setAttributes(startCmd, i - 1, colorCmd);
-        startCmd = -1;
-      }
-    }
-  }
-}
 
 function findInPDF() {
   var cursorText = DocumentApp.getActiveDocument().getCursor().getSurroundingText().getText();
@@ -537,9 +469,12 @@ function unhighlightLine(lineNumber) {
   return doc.getBody().getParagraphs()[line].editAsText().setBackgroundColor(null);
 }
 
+// Menu item: give every tab the code-editor look (keeping the current theme), then open the
+// preview tab, which colours the LaTeX and keeps the colours up to date while it is open.
 function startGLaTeX() {
-  setupPage();
-  // colorSyntax();
+  var docId = DocumentApp.getActiveDocument().getId();
+  setTheme(docId, getTheme(docId));
+  resetHighlight(docId);
   openPreview();
 }
 
@@ -761,7 +696,7 @@ function onOpen(e) {
   envs.addItem("titlepage", "envTitlePage");
   envs.addItem("verbatim", "envVerbatim");
   envs.addItem("verse", "envVerse");
-  ui.createAddonMenu().addItem('Start GLaTeX', 'startGLaTeX').addItem('Open preview', 'openPreview').addItem('Color Syntax', 'colorSyntax').addSubMenu(symDict).addSubMenu(envs).addToUi();
+  ui.createAddonMenu().addItem('Start GLaTeX', 'startGLaTeX').addItem('Open preview', 'openPreview').addSeparator().addItem('Light theme', 'lightTheme').addItem('Dark theme', 'darkTheme').addSeparator().addSubMenu(symDict).addSubMenu(envs).addToUi();
 }
 
 function onInstall(e) {
