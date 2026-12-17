@@ -1,389 +1,475 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <base target="_top">
-  <meta charset="UTF-8" />
-  <style>
-    html, body { margin: 0; height: 100%; font-family: sans-serif; font-size: 13px; color: #000; background: #fff; }
-    #app { display: flex; flex-direction: column; height: 100vh; }
+  <!DOCTYPE html>
+  <html lang="en">
+  <head>
+    <base target="_top">
+    <meta charset="UTF-8" />
+    <style>
+      html, body { margin: 0; height: 100%; font-family: sans-serif; font-size: 13px; color: #000; background: #fff; }
+      #app { display: flex; flex-direction: column; height: 100vh; }
 
-    #toolbar { display: flex; align-items: center; gap: 4px; padding: 6px; background: #333; color: #fff; }
-    #toolbar button {
-      width: 30px; height: 30px; border: 2px solid currentColor; border-radius: 15px;
-      background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0;
-    }
-    #toolbar button:hover { background: #555; }
-    #toolbar button:disabled { opacity: 0.4; cursor: default; }
-    #docName { margin-left: 8px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    #status { margin-left: auto; padding-left: 8px; font-size: 11px; white-space: nowrap; }
+      #toolbar { display: flex; align-items: center; gap: 4px; padding: 6px; background: #333; color: #fff; }
+      #toolbar button {
+        width: 30px; height: 30px; border: 2px solid currentColor; border-radius: 15px;
+        background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0;
+      }
+      #toolbar button:hover { background: #555; }
+      #toolbar button:disabled { opacity: 0.4; cursor: default; }
+      #docName { margin-left: 8px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #status { margin-left: auto; padding-left: 8px; font-size: 11px; white-space: nowrap; }
 
-    #errors {
-      display: none; max-height: 40%; overflow: auto; margin: 0; padding: 8px;
-      background: #fdecea; color: #611a15; border-bottom: 1px solid #e0b4b4;
-      font: 11px/1.4 monospace; white-space: pre-wrap;
-    }
-    #errors b { font-family: sans-serif; }
+      #errors {
+        display: none; max-height: 40%; overflow: auto; margin: 0; padding: 8px;
+        background: #fdecea; color: #611a15; border-bottom: 1px solid #e0b4b4;
+        font: 11px/1.4 monospace; white-space: pre-wrap;
+      }
+      #errors b { font-family: sans-serif; }
 
-    #viewport { flex: 1; overflow: auto; padding: 8px; background: #e8e8e8; }
-    #viewport canvas { display: block; margin: 0 auto 8px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
-    #placeholder { color: #666; text-align: center; margin: 40px 8px; }
-  </style>
-</head>
-<body>
-  <div id="app">
-    <div id="toolbar" role="toolbar">
-      <button id="btnCompile" title="Compile (Ctrl+S / Ctrl+Enter)" disabled>&#10004;</button>
-      <button id="btnZoomOut" title="Zoom out (Ctrl+-)">&#8722;</button>
-      <button id="btnZoomIn"  title="Zoom in (Ctrl++)">&#43;</button>
-      <button id="btnDownload" title="Download PDF (Ctrl+D)" disabled>&#8615;</button>
-      <span id="docName"></span>
-      <span id="status">Loading compiler…</span>
+      #viewport { flex: 1; overflow: auto; padding: 8px; background: #e8e8e8; }
+      #viewport canvas { display: block; margin: 0 auto 8px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+      #placeholder { color: #666; text-align: center; margin: 40px 8px; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="toolbar" role="toolbar">
+        <button id="btnCompile" title="Compile (Ctrl+S / Ctrl+Enter)" disabled>&#10004;</button>
+        <button id="btnZoomOut" title="Zoom out (Ctrl+-)">&#8722;</button>
+        <button id="btnZoomIn"  title="Zoom in (Ctrl++)">&#43;</button>
+        <button id="btnDownload" title="Download PDF (Ctrl+D)" disabled>&#8615;</button>
+        <span id="docName"></span>
+        <span id="status">Loading compiler…</span>
+      </div>
+      <pre id="errors"></pre>
+      <div id="viewport" role="main"><p id="placeholder">The first start downloads the TeX engine and fonts and caches them in your browser, so it takes a little longer.</p></div>
     </div>
-    <pre id="errors"></pre>
-    <div id="viewport" role="main"><p id="placeholder">The first start downloads the TeX engine and fonts and caches them in your browser, so it takes a little longer.</p></div>
-  </div>
 
-<script>
-  // Filled in by Apps Script templating (Code.gs: doGet)
-  var DOC_ID = <?= docId ?>;
-  var DOC_NAME = <?= fileName ?>;
-</script>
+  <script>
+    // Filled in by Apps Script templating (Code.gs: doGet)
+    var DOC_ID = <?= docId ?>;
+    var DOC_NAME = <?= fileName ?>;
+  </script>
 
-<script type="module">
-  // Everything below runs in the browser. The TeX engine (TeX Live 2026, compiled to
-  // WebAssembly by the Siglum project) runs in a Web Worker; the TeX files it needs are
-  // fetched from a static CDN on demand and cached in the browser.
-  const SIGLUM = 'https://cdn.jsdelivr.net/npm/@siglum/engine@0.2.2';
-  const PDFJS  = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build';
-  // SVG -> PDF conversion (loaded only when a document uses an SVG). svg2pdf.js imports this
-  // exact jsPDF module, so both share one instance.
-  const SVG2PDF = 'https://cdn.jsdelivr.net/npm/svg2pdf.js@2.9.0/+esm';
-  const JSPDF   = 'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/+esm';
+  <script type="module">
+    // Everything below runs in the browser. The TeX engine (TeX Live 2026, compiled to
+    // WebAssembly by the Siglum project) runs in a Web Worker; the TeX files it needs are
+    // fetched from a static CDN on demand and cached in the browser.
+    const SIGLUM = 'https://cdn.jsdelivr.net/npm/@siglum/engine@0.2.2';
+    const PDFJS  = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build';
+    // SVG -> PDF conversion (loaded only when a document uses an SVG). svg2pdf.js imports this
+    // exact jsPDF module, so both share one instance.
+    const SVG2PDF = 'https://cdn.jsdelivr.net/npm/svg2pdf.js@2.9.0/+esm';
+    const JSPDF   = 'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/+esm';
 
-  const $ = id => document.getElementById(id);
-  const viewport = $('viewport');
-  let compiler = null;
-  let lastPdf = null;       // Uint8Array of the last successful compile
-  let zoom = 1;             // 1 = fit window width
-  let compiling = false;
-  let pendingCompile = false;
+    const $ = id => document.getElementById(id);
+    const viewport = $('viewport');
+    let compiler = null;
+    let lastPdf = null;       // Uint8Array of the last successful compile
+    let zoom = 1;             // 1 = fit window width
+    let compiling = false;
+    let pendingCompile = false;
 
-  $('docName').textContent = DOC_NAME || '';
-  const setStatus = text => { $('status').textContent = text; };
+    $('docName').textContent = DOC_NAME || '';
+    const setStatus = text => { $('status').textContent = text; };
 
-  // ---------- Engine ----------
-  // A Worker must be same-origin, so load cross-origin worker code through a Blob URL.
-  async function blobWorkerUrl(url, isModule, patch = code => code) {
-    const code = isModule ? `import ${JSON.stringify(url)};` : patch(await (await fetch(url)).text());
-    return URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
-  }
+    // ---------- Engine ----------
+    // A Worker must be same-origin, so load cross-origin worker code through a Blob URL.
+    async function blobWorkerUrl(url, isModule, patch = code => code) {
+      const code = isModule ? `import ${JSON.stringify(url)};` : patch(await (await fetch(url)).text());
+      return URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    }
 
-  // bibtex8 exits with 1 when there were only warnings ("empty booktitle", an unknown entry
-  // type like @bachelorsthesis, ...) and with 2+ on errors. Siglum stops on any non-zero exit,
-  // so a .bib that works everywhere else fails here; let warnings through.
-  const allowBibtexWarnings = code => code.replace('if (bib.exit_code !== 0) {', 'if (bib.exit_code > 1) {');
+    // bibtex8 exits with 1 when there were only warnings ("empty booktitle", an unknown entry
+    // type like @bachelorsthesis, ...) and with 2+ on errors. Siglum stops on any non-zero exit,
+    // so a .bib that works everywhere else fails here; let warnings through.
+    const allowBibtexWarnings = code => code.replace('if (bib.exit_code !== 0) {', 'if (bib.exit_code > 1) {');
 
-  const pdfjsLib = await import(`${PDFJS}/pdf.min.mjs`);
-  pdfjsLib.GlobalWorkerOptions.workerPort =
-    new Worker(await blobWorkerUrl(`${PDFJS}/pdf.worker.min.mjs`, true), { type: 'module' });
+    const pdfjsLib = await import(`${PDFJS}/pdf.min.mjs`);
+    pdfjsLib.GlobalWorkerOptions.workerPort =
+      new Worker(await blobWorkerUrl(`${PDFJS}/pdf.worker.min.mjs`, true), { type: 'module' });
 
-  async function initCompiler() {
-    const { SiglumCompiler, resolveRuntime } = await import(`${SIGLUM}/+esm`);
-    const workerUrl = await blobWorkerUrl(`${SIGLUM}/src/worker.js`, false, allowBibtexWarnings);
-    const runtime = await resolveRuntime();
-    const c = new SiglumCompiler({
-      ...runtime,
-      workerUrl,
-      // cm-super holds the Type 1 versions of the EC/TC fonts. Plain LaTeX needs them for
-      // itemize bullets (\textbullet), \textdegree, [T1]{fontenc} etc., and the engine's
-      // on-demand loading does not pick them up, so load them up front.
-      eagerBundles: { pdflatex: ['cm-super'] },
-      onProgress: (stage) => { if (compiling) setStatus(stage); },
-    });
-    await c.init();
-    return c;
-  }
+    async function initCompiler() {
+      const { SiglumCompiler, resolveRuntime } = await import(`${SIGLUM}/+esm`);
+      const workerUrl = await blobWorkerUrl(`${SIGLUM}/src/worker.js`, false, allowBibtexWarnings);
+      const runtime = await resolveRuntime();
+      const c = new SiglumCompiler({
+        ...runtime,
+        workerUrl,
+        // cm-super holds the Type 1 versions of the EC/TC fonts. Plain LaTeX needs them for
+        // itemize bullets (\textbullet), \textdegree, [T1]{fontenc} etc., and the engine's
+        // on-demand loading does not pick them up, so load them up front.
+        eagerBundles: { pdflatex: ['cm-super'] },
+        onProgress: (stage) => { if (compiling) setStatus(stage); },
+      });
+      await c.init();
+      return c;
+    }
 
-  // ---------- Google Doc -> project files ----------
-  // The project is the main tab plus every file it uses: other tabs, Docs and files in the
-  // Drive folder, and images (see getProject in Code.gs). Files from Drive and images are
-  // cached here across compiles: { path: { version, content } } (content: string or bytes).
-  // Apps Script only sends a file again when its version has changed.
-  const fileCache = {};
-  const MAIN_FILE = 'glatex-main.tex';   // must match MAIN_FILE in Code.gs
-  let fileLabels = {};                   // path -> 'Tab "intro"' etc., for error messages
-  let mainLabel = null;
+    // ---------- Google Doc -> project files ----------
+    // The project is the main tab plus every file it uses: other tabs, Docs and files in the
+    // Drive folder, and images (see getProject in Code.gs). Files from Drive and images are
+    // cached here across compiles: { path: { version, content } } (content: string or bytes).
+    // Apps Script only sends a file again when its version has changed.
+    const fileCache = {};
+    const MAIN_FILE = 'glatex-main.tex';   // must match MAIN_FILE in Code.gs
+    let fileLabels = {};                   // path -> 'Tab "intro"' etc., for error messages
+    let mainLabel = null;
 
-  function getProject() {
-    const known = {};
-    for (const [path, f] of Object.entries(fileCache)) known[path] = f.version;
-    return new Promise((resolve, reject) =>
-      google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getProject(DOC_ID, known));
-  }
+    function getProject() {
+      const known = {};
+      for (const [path, f] of Object.entries(fileCache)) known[path] = f.version;
+      return new Promise((resolve, reject) =>
+        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getProject(DOC_ID, known));
+    }
 
-  function base64ToBytes(b64) {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return bytes;
-  }
+    function base64ToBytes(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
 
-  // Files for the compiler, keyed by path relative to the main .tex file.
-  // pdfLaTeX cannot read SVG, so each SVG is converted to a vector PDF (once per version)
-  // and given to the compiler as name.pdf.
-  const isSvg = path => /\.svg$/i.test(path);
-  const svgPdfPath = path => path.replace(/\.svg$/i, '.pdf');
+    // Files for the compiler, keyed by path relative to the main .tex file.
+    // pdfLaTeX cannot read SVG, so each SVG is converted to a vector PDF (once per version)
+    // and given to the compiler as name.pdf.
+    const isSvg = path => /\.svg$/i.test(path);
+    const svgPdfPath = path => path.replace(/\.svg$/i, '.pdf');
 
-  async function projectFiles(project) {
-    const files = {};
-    const svgs = Object.keys(project.files).filter(isSvg);
-    for (const [path, f] of Object.entries(project.files)) {
-      let content = null;
-      if (f.text !== null) {
-        content = /\.(tex|sty|cls)$/i.test(path) ? useConvertedSvgs(f.text, svgs) : f.text;
-      } else if (f.data !== null) {
-        content = base64ToBytes(f.data);
-        if (isSvg(path)) {
-          setStatus('Converting ' + path + '…');
-          try { content = await svgToPdf(content); }
-          catch (err) { throw new Error(`Could not convert ${path} to PDF: ${err && err.message || err}`); }
+    async function projectFiles(project) {
+      const files = {};
+      const svgs = Object.keys(project.files).filter(isSvg);
+      for (const [path, f] of Object.entries(project.files)) {
+        let content = null;
+        if (f.text !== null) {
+          content = /\.(tex|sty|cls)$/i.test(path) ? useConvertedSvgs(f.text, svgs) : f.text;
+        } else if (f.data !== null) {
+          content = base64ToBytes(f.data);
+          if (isSvg(path)) {
+            setStatus('Converting ' + path + '…');
+            try { content = await svgToPdf(content); }
+            catch (err) { throw new Error(`Could not convert ${path} to PDF: ${err && err.message || err}`); }
+          }
+        }
+        if (content !== null && f.version) fileCache[path] = { version: f.version, content };
+        if (content === null && fileCache[path]) content = fileCache[path].content;
+        if (content === null) continue;
+        const target = isSvg(path) ? svgPdfPath(path) : path;
+        files[target] = typeof content === 'string' ? content : content.slice(); // copy: the worker may take it
+      }
+      return files;
+    }
+
+    // \includegraphics{logo.svg} -> \includegraphics{logo.pdf} (the converted file).
+    // \includesvg[width=5cm]{logo} (svg package, which needs Inkscape) -> \includegraphics[width=5cm]{<path of logo.svg>.pdf},
+    // keeping only the options \includegraphics understands.
+    // Line breaks are kept, so error line numbers still match the Doc.
+    const GRAPHICS_KEYS = ['width', 'height', 'totalheight', 'scale', 'angle', 'keepaspectratio',
+      'trim', 'clip', 'viewport', 'origin', 'page'];
+    function useConvertedSvgs(source, svgs = []) {
+      source = source.replace(/(\\includegraphics\s*(?:\[[^\]]*\]\s*)?\{[^}]*?)\.svg\s*\}/gi, '$1.pdf}');
+      return source.replace(/\\includesvg(\s*)(?:\[([^\]]*)\](\s*))?\{([^}]+)\}/g, (all, s1, opts, s2, name) => {
+        if (/[\\#]/.test(name)) return all;
+        name = name.trim().replace(/^\.\//, '').replace(/\.svg$/i, '');
+        // Like Code.gs: the exact path, else the file found in a \graphicspath/\svgpath folder.
+        const svg = svgs.find(p => p === name + '.svg') || svgs.find(p => p.endsWith('/' + name + '.svg'));
+        const kept = (opts || '').split(',').map(o => o.trim())
+          .filter(o => GRAPHICS_KEYS.includes(o.split('=')[0].trim()));
+        // "%" + line break inside the brackets: same line count, and no blank line (= \par).
+        const breaks = (s1 + (opts || '') + (s2 || '')).replace(/[^\n]/g, '').replace(/\n/g, '%\n');
+        return `\\includegraphics[${kept.join(',')}${breaks}]{${svg ? svgPdfPath(svg) : name + '.pdf'}}`;
+      });
+    }
+
+    let svgLibs = null;
+    async function svgToPdf(svgBytes) {
+      svgLibs = svgLibs || Promise.all([import(JSPDF), import(SVG2PDF)]);
+      const [{ jsPDF }, { svg2pdf }] = await svgLibs;
+      const source = resolveLightDark(new TextDecoder().decode(svgBytes));
+      const parsed = new DOMParser().parseFromString(source, 'image/svg+xml');
+      if (parsed.documentElement.nodeName !== 'svg') throw new Error('not a valid SVG file');
+      // Measure it in the page (hidden), so units like cm/mm/in and viewBox are resolved.
+      const holder = document.createElement('div');
+      holder.style.cssText = 'position:absolute;left:-100000px;top:0;visibility:hidden';
+      const svg = document.importNode(parsed.documentElement, true);
+      holder.appendChild(svg);
+      document.body.appendChild(holder);
+      try {
+        foreignObjectsToText(svg);
+        const PCT = SVGLength.SVG_LENGTHTYPE_PERCENTAGE;
+        const vb = svg.viewBox.baseVal;
+        let w = svg.width.baseVal.unitType === PCT ? 0 : svg.width.baseVal.value;
+        let h = svg.height.baseVal.unitType === PCT ? 0 : svg.height.baseVal.value;
+        if (!(w > 0 && h > 0) && vb && vb.width > 0 && vb.height > 0) {
+          if (w > 0) h = w * vb.height / vb.width;
+          else if (h > 0) w = h * vb.width / vb.height;
+          else { w = vb.width; h = vb.height; }
+        }
+        if (!(w > 0 && h > 0)) {
+          const box = svg.getBBox();
+          w = box.x + box.width; h = box.y + box.height;
+        }
+        if (!(w > 0 && h > 0)) throw new Error('the SVG has no size');
+        const wPt = w * 0.75, hPt = h * 0.75;   // CSS px -> PDF points
+        const pdf = new jsPDF({ unit: 'pt', format: [wPt, hPt], orientation: wPt > hPt ? 'landscape' : 'portrait' });
+        await svg2pdf(svg, pdf, { x: 0, y: 0, width: wPt, height: hPt });
+        return new Uint8Array(pdf.output('arraybuffer'));
+      } finally {
+        holder.remove();
+      }
+    }
+
+    // CSS light-dark(light, dark) -> light. draw.io writes all its colours like this, and
+    // svg2pdf does not understand it (the shapes came out invisible).
+    function resolveLightDark(text) {
+      let out = '', i = 0;
+      for (;;) {
+        const start = text.indexOf('light-dark(', i);
+        if (start < 0) return out + text.slice(i);
+        out += text.slice(i, start);
+        let k = start + 'light-dark('.length, depth = 1, comma = -1;
+        for (; k < text.length && depth; k++) {
+          const c = text[k];
+          if (c === '(') depth++;
+          else if (c === ')') depth--;
+          else if (c === ',' && depth === 1 && comma < 0) comma = k;
+        }
+        out += comma > 0 ? text.slice(start + 'light-dark('.length, comma).trim() : '';
+        i = k;
+      }
+    }
+
+    // HTML labels (<foreignObject>, used by draw.io and others) -> SVG <text>, which svg2pdf
+    // can draw as real text. The browser lays the HTML out (the SVG is already in the page),
+    // and each rendered line becomes one <text> at the same place, in the same size and colour.
+    // A <switch> around the label (draw.io's fallback: a low-resolution picture of the text)
+    // is replaced as a whole.
+    function foreignObjectsToText(svg) {
+      const NS = 'http://www.w3.org/2000/svg';
+      const ctx = document.createElement('canvas').getContext('2d');
+      const jobs = [];
+      for (const fo of svg.querySelectorAll('foreignObject')) {
+        const host = fo.parentNode.localName === 'switch' ? fo.parentNode : fo;
+        const ctm = host.parentNode.getScreenCTM && host.parentNode.getScreenCTM();
+        if (!ctm) continue;
+        const toUser = ctm.inverse(), scale = Math.hypot(toUser.a, toUser.b);
+        const toPoint = (x, y) => Object.assign(svg.createSVGPoint(), { x, y }).matrixTransform(toUser);
+        const lines = [];
+        const walker = document.createTreeWalker(fo, NodeFilter.SHOW_TEXT);
+        for (let node; (node = walker.nextNode());) {
+          const style = getComputedStyle(node.parentElement);
+          if (!node.data.trim() || style.display === 'none') continue;   // (all of it is visibility:hidden while measured)
+          const size = parseFloat(style.fontSize);
+          ctx.font = style.font || `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const descent = ctx.measureText(node.data).fontBoundingBoxDescent ?? size * 0.21;
+          const range = document.createRange();
+          let line = null;
+          for (let c = 0; c < node.data.length; c++) {
+            range.setStart(node, c); range.setEnd(node, c + 1);
+            const r = range.getBoundingClientRect();
+            if (!r.width && !r.height) continue;                    // collapsed white space
+            if (!line || Math.abs(r.top - line.top) > size / 2) {   // wrapped onto a new line
+              if (!node.data[c].trim()) continue;
+              line = { top: r.top, left: r.left, right: r.right, bottom: r.bottom, text: '', style, size, descent };
+              lines.push(line);
+            }
+            line.text += node.data[c];
+            line.right = Math.max(line.right, r.right);
+            line.bottom = Math.max(line.bottom, r.bottom);
+          }
+        }
+        jobs.push({ host, lines: lines.map(l => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() })), toPoint, scale });
+      }
+      for (const { host, lines, toPoint, scale } of jobs) {
+        const group = document.createElementNS(NS, 'g');
+        for (const l of lines) {
+          if (!l.text) continue;
+          const p = toPoint((l.left + l.right) / 2, l.bottom - l.descent);   // centre of the baseline
+          // The PDF only has the standard fonts; svg2pdf maps the generic CSS families to them.
+          const family = /mono|courier|consol/i.test(l.style.fontFamily) ? 'monospace'
+            : /times|georgia|serif/i.test(l.style.fontFamily.replace(/sans-serif/gi, '')) ? 'serif' : 'sans-serif';
+          const t = document.createElementNS(NS, 'text');
+          t.setAttribute('x', p.x); t.setAttribute('y', p.y);
+          t.setAttribute('text-anchor', 'middle');   // the PDF font's widths differ a little: stay centred
+          t.setAttribute('font-family', family);
+          t.setAttribute('font-size', l.size * scale);
+          if (parseInt(l.style.fontWeight, 10) >= 600) t.setAttribute('font-weight', 'bold');
+          if (l.style.fontStyle !== 'normal') t.setAttribute('font-style', 'italic');
+          t.setAttribute('fill', l.style.color);
+          t.textContent = l.text;
+          group.appendChild(t);
+        }
+        host.replaceWith(group);
+      }
+    }
+
+    function missingFilesHint(missing) {
+      const of = kind => missing.filter(m => m.kind === kind).map(m => m.path);
+      const sources = of('tex').concat(of('bib')), images = of('image');
+      let hint = '';
+      if (sources.length) {
+        hint += 'Files not found: ' + sources.join(', ') + '\n' +
+          'Add a tab with that name (e.g. a tab "intro" for intro.tex, "refs.bib" for refs.bib), ' +
+          'or put a Google Doc or file with that name in the same Google Drive folder as this Doc.\n\n';
+      }
+      if (images.length) {
+        hint += 'Images not found: ' + images.join(', ') + '\n' +
+          'Put the file (PDF, PNG, JPG or SVG, or a Google Drawing) in the same Google Drive folder as this Doc, ' +
+          'or insert the image into the Doc and set its alt text to the name.\n\n';
+      }
+      return hint;
+    }
+
+    // ---------- Compile ----------
+    async function compile() {
+      if (!compiler) return;
+      if (compiling) { pendingCompile = true; return; }
+      compiling = true;
+      $('btnCompile').disabled = true;
+      const t0 = performance.now();
+      try {
+        setStatus('Reading document…');
+        const project = await getProject();
+        setStatus('Compiling…');
+        fileLabels = project.labels;
+        mainLabel = project.mainLabel;
+        const additionalFiles = await projectFiles(project);
+        setStatus('Compiling…');
+        const result = await compiler.compile(useConvertedSvgs(project.mainSource, Object.keys(project.files).filter(isSvg)),
+          { engine: 'pdflatex', additionalFiles, mainFile: MAIN_FILE });
+        if (result.success && result.pdf) {
+          lastPdf = result.pdf;
+          hideErrors();
+          await renderPdf();
+          $('btnDownload').disabled = false;
+          setStatus(`Compiled in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+        } else {
+          showErrors(result.log || result.error || 'Unknown error', missingFilesHint(project.missing));
+          setStatus('Compilation failed');
+        }
+      } catch (err) {
+        showErrors(String(err && err.message || err));
+        setStatus('Error');
+      } finally {
+        compiling = false;
+        $('btnCompile').disabled = false;
+        if (pendingCompile) { pendingCompile = false; compile(); }
+      }
+    }
+
+    // Pull "file:line: message" (file-line-error style) or "! message" + "l.N" out of a TeX log.
+    // "Line 4" in a single-tab Doc, otherwise 'Tab "intro", line 4' / 'Doc "Chapter 2", line 4'.
+    function where(file, line) {
+      file = file.replace(/^\.?\//, '');
+      const label = file === MAIN_FILE ? mainLabel : (fileLabels[file] || file);
+      return label ? `${label}, line ${line}` : `Line ${line}`;
+    }
+
+    function extractErrors(log) {
+      const lines = log.split('\n');
+      const out = [];
+      for (let i = 0; i < lines.length; i++) {
+        const m = lines[i].match(/^(\S*?\.(?:tex|sty|cls|bib)):(\d+): (.*)$/);
+        // BibTeX: "I was expecting a `,' or a `}'---line 12 of file refs.bib", then the line.
+        const bib = !/^(! )?BibTeX failed/.test(lines[i]) && lines[i].match(/^(.*)---line (\d+) of file (\S+)$/);
+        if (bib) {
+          out.push(`${where(bib[3], bib[2])}: BibTeX: ${bib[1]} ${(lines[i + 1] || '').replace(/^\s*:\s*/, '').trim()}`.trim());
+        } else if (m && !m[3].includes('==> Fatal error')) {
+          out.push(`${where(m[1], m[2])}: ${m[3]} ${(lines[i + 1] || '').trim()}`.trim());
+        } else if (lines[i].startsWith('! ') && !/^! BibTeX failed:.*---line/.test(lines[i])) {
+          const ctx = lines.slice(i + 1, i + 8).find(l => /^l\.\d+/.test(l)) || '';
+          const ln = (ctx.match(/^l\.(\d+)/) || [])[1];
+          out.push((ln ? `Line ${ln}: ` : '') + lines[i].slice(2));
         }
       }
-      if (content !== null && f.version) fileCache[path] = { version: f.version, content };
-      if (content === null && fileCache[path]) content = fileCache[path].content;
-      if (content === null) continue;
-      const target = isSvg(path) ? svgPdfPath(path) : path;
-      files[target] = typeof content === 'string' ? content : content.slice(); // copy: the worker may take it
+      return [...new Set(out)];
     }
-    return files;
-  }
 
-  // \includegraphics{logo.svg} -> \includegraphics{logo.pdf} (the converted file).
-  // \includesvg[width=5cm]{logo} (svg package, which needs Inkscape) -> \includegraphics[width=5cm]{<path of logo.svg>.pdf},
-  // keeping only the options \includegraphics understands.
-  // Line breaks are kept, so error line numbers still match the Doc.
-  const GRAPHICS_KEYS = ['width', 'height', 'totalheight', 'scale', 'angle', 'keepaspectratio',
-    'trim', 'clip', 'viewport', 'origin', 'page'];
-  function useConvertedSvgs(source, svgs = []) {
-    source = source.replace(/(\\includegraphics\s*(?:\[[^\]]*\]\s*)?\{[^}]*?)\.svg\s*\}/gi, '$1.pdf}');
-    return source.replace(/\\includesvg(\s*)(?:\[([^\]]*)\](\s*))?\{([^}]+)\}/g, (all, s1, opts, s2, name) => {
-      if (/[\\#]/.test(name)) return all;
-      name = name.trim().replace(/^\.\//, '').replace(/\.svg$/i, '');
-      // Like Code.gs: the exact path, else the file found in a \graphicspath/\svgpath folder.
-      const svg = svgs.find(p => p === name + '.svg') || svgs.find(p => p.endsWith('/' + name + '.svg'));
-      const kept = (opts || '').split(',').map(o => o.trim())
-        .filter(o => GRAPHICS_KEYS.includes(o.split('=')[0].trim()));
-      // "%" + line break inside the brackets: same line count, and no blank line (= \par).
-      const breaks = (s1 + (opts || '') + (s2 || '')).replace(/[^\n]/g, '').replace(/\n/g, '%\n');
-      return `\\includegraphics[${kept.join(',')}${breaks}]{${svg ? svgPdfPath(svg) : name + '.pdf'}}`;
+    function showErrors(log, hint = '') {
+      const errs = extractErrors(log);
+      const el = $('errors');
+      el.textContent = '';
+      const title = document.createElement('b');
+      title.textContent = errs.length ? 'LaTeX errors:\n' : 'Compilation failed. End of log:\n';
+      el.append(hint, title, errs.length ? errs.join('\n') : log.slice(-1500));
+      el.style.display = 'block';
+    }
+    function hideErrors() { $('errors').style.display = 'none'; }
+
+    // ---------- PDF view ----------
+    async function renderPdf() {
+      if (!lastPdf) return;
+      const scrollRatio = viewport.scrollTop / (viewport.scrollHeight || 1);
+      // pdf.js transfers the buffer to its worker, so give it a copy.
+      const task = pdfjsLib.getDocument({ data: lastPdf.slice() });
+      try {
+        const pdf = await task.promise;
+        const avail = viewport.clientWidth - 16;
+        const dpr = window.devicePixelRatio || 1;
+        const frag = document.createDocumentFragment();
+        for (let n = 1; n <= pdf.numPages; n++) {
+          const page = await pdf.getPage(n);
+          const base = page.getViewport({ scale: 1 });
+          // Fit the page to the window width, but no wider than ~1.5x its natural size.
+          const fit = Math.min(avail / base.width, 1.5);
+          const vp = page.getViewport({ scale: fit * zoom * dpr });
+          const canvas = document.createElement('canvas');
+          canvas.width = vp.width;
+          canvas.height = vp.height;
+          canvas.style.width = (vp.width / dpr) + 'px';
+          canvas.style.height = (vp.height / dpr) + 'px';
+          await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+          frag.appendChild(canvas);
+        }
+        viewport.replaceChildren(frag);
+        viewport.scrollTop = scrollRatio * viewport.scrollHeight; // keep position across recompiles
+      } finally {
+        task.destroy();
+      }
+    }
+
+    function setZoom(z) {
+      zoom = Math.min(4, Math.max(0.25, z));
+      renderPdf();
+    }
+
+    function download() {
+      if (!lastPdf) return;
+      const url = URL.createObjectURL(new Blob([lastPdf], { type: 'application/pdf' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = (DOC_NAME || 'document').replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
+    // ---------- Wiring ----------
+    $('btnCompile').onclick = compile;
+    $('btnZoomOut').onclick = () => setZoom(zoom - 0.25);
+    $('btnZoomIn').onclick = () => setZoom(zoom + 0.25);
+    $('btnDownload').onclick = download;
+    window.addEventListener('keydown', e => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === 's' || k === 'enter') { e.preventDefault(); compile(); }
+      else if (k === 'd') { e.preventDefault(); download(); }
+      else if (k === '-') { e.preventDefault(); setZoom(zoom - 0.25); }
+      else if (k === '+' || k === '=') { e.preventDefault(); setZoom(zoom + 0.25); }
     });
-  }
+    let resizeTimer;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(renderPdf, 200);
+    });
 
-  let svgLibs = null;
-  async function svgToPdf(svgBytes) {
-    svgLibs = svgLibs || Promise.all([import(JSPDF), import(SVG2PDF)]);
-    const [{ jsPDF }, { svg2pdf }] = await svgLibs;
-    const parsed = new DOMParser().parseFromString(new TextDecoder().decode(svgBytes), 'image/svg+xml');
-    if (parsed.documentElement.nodeName !== 'svg') throw new Error('not a valid SVG file');
-    // Measure it in the page (hidden), so units like cm/mm/in and viewBox are resolved.
-    const holder = document.createElement('div');
-    holder.style.cssText = 'position:absolute;left:-100000px;top:0;visibility:hidden';
-    const svg = document.importNode(parsed.documentElement, true);
-    holder.appendChild(svg);
-    document.body.appendChild(holder);
     try {
-      const PCT = SVGLength.SVG_LENGTHTYPE_PERCENTAGE;
-      const vb = svg.viewBox.baseVal;
-      let w = svg.width.baseVal.unitType === PCT ? 0 : svg.width.baseVal.value;
-      let h = svg.height.baseVal.unitType === PCT ? 0 : svg.height.baseVal.value;
-      if (!(w > 0 && h > 0) && vb && vb.width > 0 && vb.height > 0) {
-        if (w > 0) h = w * vb.height / vb.width;
-        else if (h > 0) w = h * vb.width / vb.height;
-        else { w = vb.width; h = vb.height; }
-      }
-      if (!(w > 0 && h > 0)) {
-        const box = svg.getBBox();
-        w = box.x + box.width; h = box.y + box.height;
-      }
-      if (!(w > 0 && h > 0)) throw new Error('the SVG has no size');
-      const wPt = w * 0.75, hPt = h * 0.75;   // CSS px -> PDF points
-      const pdf = new jsPDF({ unit: 'pt', format: [wPt, hPt], orientation: wPt > hPt ? 'landscape' : 'portrait' });
-      await svg2pdf(svg, pdf, { x: 0, y: 0, width: wPt, height: hPt });
-      return new Uint8Array(pdf.output('arraybuffer'));
-    } finally {
-      holder.remove();
-    }
-  }
-
-  function missingFilesHint(missing) {
-    const of = kind => missing.filter(m => m.kind === kind).map(m => m.path);
-    const sources = of('tex').concat(of('bib')), images = of('image');
-    let hint = '';
-    if (sources.length) {
-      hint += 'Files not found: ' + sources.join(', ') + '\n' +
-        'Add a tab with that name (e.g. a tab "intro" for intro.tex, "refs.bib" for refs.bib), ' +
-        'or put a Google Doc or file with that name in the same Google Drive folder as this Doc.\n\n';
-    }
-    if (images.length) {
-      hint += 'Images not found: ' + images.join(', ') + '\n' +
-        'Put the file (PDF, PNG, JPG or SVG, or a Google Drawing) in the same Google Drive folder as this Doc, ' +
-        'or insert the image into the Doc and set its alt text to the name.\n\n';
-    }
-    return hint;
-  }
-
-  // ---------- Compile ----------
-  async function compile() {
-    if (!compiler) return;
-    if (compiling) { pendingCompile = true; return; }
-    compiling = true;
-    $('btnCompile').disabled = true;
-    const t0 = performance.now();
-    try {
-      setStatus('Reading document…');
-      const project = await getProject();
-      setStatus('Compiling…');
-      fileLabels = project.labels;
-      mainLabel = project.mainLabel;
-      const additionalFiles = await projectFiles(project);
-      setStatus('Compiling…');
-      const result = await compiler.compile(useConvertedSvgs(project.mainSource, Object.keys(project.files).filter(isSvg)),
-        { engine: 'pdflatex', additionalFiles, mainFile: MAIN_FILE });
-      if (result.success && result.pdf) {
-        lastPdf = result.pdf;
-        hideErrors();
-        await renderPdf();
-        $('btnDownload').disabled = false;
-        setStatus(`Compiled in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
-      } else {
-        showErrors(result.log || result.error || 'Unknown error', missingFilesHint(project.missing));
-        setStatus('Compilation failed');
-      }
-    } catch (err) {
-      showErrors(String(err && err.message || err));
-      setStatus('Error');
-    } finally {
-      compiling = false;
+      compiler = await initCompiler();
       $('btnCompile').disabled = false;
-      if (pendingCompile) { pendingCompile = false; compile(); }
+      compile();
+    } catch (err) {
+      showErrors('Could not load the LaTeX engine: ' + (err && err.message || err));
+      setStatus('Engine failed to load');
     }
-  }
-
-  // Pull "file:line: message" (file-line-error style) or "! message" + "l.N" out of a TeX log.
-  // "Line 4" in a single-tab Doc, otherwise 'Tab "intro", line 4' / 'Doc "Chapter 2", line 4'.
-  function where(file, line) {
-    file = file.replace(/^\.?\//, '');
-    const label = file === MAIN_FILE ? mainLabel : (fileLabels[file] || file);
-    return label ? `${label}, line ${line}` : `Line ${line}`;
-  }
-
-  function extractErrors(log) {
-    const lines = log.split('\n');
-    const out = [];
-    for (let i = 0; i < lines.length; i++) {
-      const m = lines[i].match(/^(\S*?\.(?:tex|sty|cls|bib)):(\d+): (.*)$/);
-      // BibTeX: "I was expecting a `,' or a `}'---line 12 of file refs.bib", then the line.
-      const bib = !/^(! )?BibTeX failed/.test(lines[i]) && lines[i].match(/^(.*)---line (\d+) of file (\S+)$/);
-      if (bib) {
-        out.push(`${where(bib[3], bib[2])}: BibTeX: ${bib[1]} ${(lines[i + 1] || '').replace(/^\s*:\s*/, '').trim()}`.trim());
-      } else if (m && !m[3].includes('==> Fatal error')) {
-        out.push(`${where(m[1], m[2])}: ${m[3]} ${(lines[i + 1] || '').trim()}`.trim());
-      } else if (lines[i].startsWith('! ') && !/^! BibTeX failed:.*---line/.test(lines[i])) {
-        const ctx = lines.slice(i + 1, i + 8).find(l => /^l\.\d+/.test(l)) || '';
-        const ln = (ctx.match(/^l\.(\d+)/) || [])[1];
-        out.push((ln ? `Line ${ln}: ` : '') + lines[i].slice(2));
-      }
-    }
-    return [...new Set(out)];
-  }
-
-  function showErrors(log, hint = '') {
-    const errs = extractErrors(log);
-    const el = $('errors');
-    el.textContent = '';
-    const title = document.createElement('b');
-    title.textContent = errs.length ? 'LaTeX errors:\n' : 'Compilation failed. End of log:\n';
-    el.append(hint, title, errs.length ? errs.join('\n') : log.slice(-1500));
-    el.style.display = 'block';
-  }
-  function hideErrors() { $('errors').style.display = 'none'; }
-
-  // ---------- PDF view ----------
-  async function renderPdf() {
-    if (!lastPdf) return;
-    const scrollRatio = viewport.scrollTop / (viewport.scrollHeight || 1);
-    // pdf.js transfers the buffer to its worker, so give it a copy.
-    const task = pdfjsLib.getDocument({ data: lastPdf.slice() });
-    try {
-      const pdf = await task.promise;
-      const avail = viewport.clientWidth - 16;
-      const dpr = window.devicePixelRatio || 1;
-      const frag = document.createDocumentFragment();
-      for (let n = 1; n <= pdf.numPages; n++) {
-        const page = await pdf.getPage(n);
-        const base = page.getViewport({ scale: 1 });
-        // Fit the page to the window width, but no wider than ~1.5x its natural size.
-        const fit = Math.min(avail / base.width, 1.5);
-        const vp = page.getViewport({ scale: fit * zoom * dpr });
-        const canvas = document.createElement('canvas');
-        canvas.width = vp.width;
-        canvas.height = vp.height;
-        canvas.style.width = (vp.width / dpr) + 'px';
-        canvas.style.height = (vp.height / dpr) + 'px';
-        await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-        frag.appendChild(canvas);
-      }
-      viewport.replaceChildren(frag);
-      viewport.scrollTop = scrollRatio * viewport.scrollHeight; // keep position across recompiles
-    } finally {
-      task.destroy();
-    }
-  }
-
-  function setZoom(z) {
-    zoom = Math.min(4, Math.max(0.25, z));
-    renderPdf();
-  }
-
-  function download() {
-    if (!lastPdf) return;
-    const url = URL.createObjectURL(new Blob([lastPdf], { type: 'application/pdf' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = (DOC_NAME || 'document').replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-  }
-
-  // ---------- Wiring ----------
-  $('btnCompile').onclick = compile;
-  $('btnZoomOut').onclick = () => setZoom(zoom - 0.25);
-  $('btnZoomIn').onclick = () => setZoom(zoom + 0.25);
-  $('btnDownload').onclick = download;
-  window.addEventListener('keydown', e => {
-    if (!(e.ctrlKey || e.metaKey)) return;
-    const k = e.key.toLowerCase();
-    if (k === 's' || k === 'enter') { e.preventDefault(); compile(); }
-    else if (k === 'd') { e.preventDefault(); download(); }
-    else if (k === '-') { e.preventDefault(); setZoom(zoom - 0.25); }
-    else if (k === '+' || k === '=') { e.preventDefault(); setZoom(zoom + 0.25); }
-  });
-  let resizeTimer;
-  window.addEventListener('resize', () => {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(renderPdf, 200);
-  });
-
-  try {
-    compiler = await initCompiler();
-    $('btnCompile').disabled = false;
-    compile();
-  } catch (err) {
-    showErrors('Could not load the LaTeX engine: ' + (err && err.message || err));
-    setStatus('Engine failed to load');
-  }
-</script>
-</body>
-</html>
+  </script>
+  </body>
+  </html>

@@ -211,9 +211,9 @@ function findDriveText(ctx, ref) {
   if (!folder) return null;
   var names = [name, bare];
   for (var n = 0; n < names.length; n++) {
-    var it = folder.getFilesByName(names[n]);
-    while (it.hasNext()) {
-      var file = it.next();
+    var matches = byName(folder.getFilesByName(names[n]), names[n]);
+    for (var f = 0; f < matches.length; f++) {
+      var file = matches[f];
       if (file.getId() === ctx.docId) continue;
       var mime = file.getMimeType();
       if (mime === MimeType.GOOGLE_DOCS || (names[n] === name && mime.indexOf('application/vnd.google-apps') !== 0)) {
@@ -250,6 +250,18 @@ function localStyles(ctx) {
   return ctx.localStyles;
 }
 
+// Drive matches names without regard to case, so getFilesByName('combinedShare.png') also
+// returns combinedshare.png. TeX (on Linux, Overleaf) is case-sensitive: put exact matches
+// first, and other-case matches after them (for projects that relied on Windows/macOS).
+function byName(iterator, name) {
+  var exact = [], other = [];
+  while (iterator.hasNext()) {
+    var item = iterator.next();
+    (item.getName() === name ? exact : other).push(item);
+  }
+  return exact.concat(other);
+}
+
 // The Drive folder for a path prefix like 'chapters/figures/' ('' = the Doc's own folder).
 function driveFolder(ctx, dir) {
   if (dir in ctx.folders) return ctx.folders[dir];
@@ -261,8 +273,8 @@ function driveFolder(ctx, dir) {
     var parts = dir.slice(0, -1).split('/');
     var name = parts.pop();
     var parent = driveFolder(ctx, parts.length ? parts.join('/') + '/' : '');
-    var sub = parent && name !== '.' ? parent.getFoldersByName(name) : null;
-    folder = name === '.' ? parent : (sub && sub.hasNext() ? sub.next() : null);
+    var sub = parent && name !== '.' ? byName(parent.getFoldersByName(name), name) : [];
+    folder = name === '.' ? parent : (sub[0] || null);
   }
   ctx.folders[dir] = folder;
   return folder;
@@ -371,9 +383,9 @@ function findDriveImage(ctx, ref) {
   var candidates = graphicsExt(name) ? [name]
     : GRAPHICS_EXTS.map(function (e) { return name + e; }).concat([name]);
   for (var c = 0; c < candidates.length; c++) {
-    var it = folder.getFilesByName(candidates[c]);
-    while (it.hasNext()) {
-      var file = it.next();
+    var matches = byName(folder.getFilesByName(candidates[c]), candidates[c]);
+    for (var f = 0; f < matches.length; f++) {
+      var file = matches[f];
       var found = driveImage(file, dir + candidates[c]);
       if (found) return found;
     }
