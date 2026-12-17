@@ -21,7 +21,8 @@ function doGet(e) {
 
 // ---------- Source and graphics for the in-browser compiler (preview.html) ----------
 
-var GRAPHICS_EXTS = ['.pdf', '.png', '.jpg', '.jpeg'];
+// .svg files are sent as they are; the browser converts them to PDF (pdfLaTeX cannot read SVG).
+var GRAPHICS_EXTS = ['.pdf', '.png', '.jpg', '.jpeg', '.svg'];
 
 // Returns { source, files, missing }:
 //   source  - the Doc's text as LaTeX source
@@ -32,7 +33,7 @@ var GRAPHICS_EXTS = ['.pdf', '.png', '.jpg', '.jpeg'];
 // Images are looked up, in this order:
 //   1. images inserted in the Doc whose alt text is the name ("plot" or "plot.png")
 //   2. files in the Doc's Drive folder, e.g. \includegraphics{figures/plot} finds
-//      figures/plot.pdf|png|jpg|jpeg next to the Doc; Google Drawings are exported as PDF.
+//      figures/plot.pdf|png|jpg|jpeg|svg next to the Doc; Google Drawings are exported as PDF.
 function getProject(docId, known) {
   known = known || {};
   var body = DocumentApp.openById(docId).getBody();
@@ -147,7 +148,7 @@ function driveImage(file, path) {
     return { path: stripGraphicsExt(path) + '.pdf', version: version,
              blob: function () { return file.getAs(MimeType.PDF); } };
   }
-  if (mime === MimeType.PDF || mime === MimeType.PNG || mime === MimeType.JPEG) {
+  if (mime === MimeType.PDF || mime === MimeType.PNG || mime === MimeType.JPEG || mime === 'image/svg+xml') {
     return { path: path, version: version, blob: function () { return file.getBlob(); } };
   }
   return null;

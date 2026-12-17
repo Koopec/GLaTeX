@@ -55,6 +55,10 @@
   // fetched from a static CDN on demand and cached in the browser.
   const SIGLUM = 'https://cdn.jsdelivr.net/npm/@siglum/engine@0.2.2';
   const PDFJS  = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/build';
+  // SVG -> PDF conversion (loaded only when a document uses an SVG). svg2pdf.js imports this
+  // exact jsPDF module, so both share one instance.
+  const SVG2PDF = 'https://cdn.jsdelivr.net/npm/svg2pdf.js@2.9.0/+esm';
+  const JSPDF   = 'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/+esm';
 
   const $ = id => document.getElementById(id);
   const viewport = $('viewport');
@@ -116,19 +120,75 @@
   }
 
   // Files for the compiler, keyed by path relative to the main .tex file.
-  function imageFiles(project) {
+  // pdfLaTeX cannot read SVG, so each SVG is converted to a vector PDF (once per version)
+  // and given to the compiler as name.pdf.
+  const isSvg = path => /\.svg$/i.test(path);
+  const svgPdfPath = path => path.replace(/\.svg$/i, '.pdf');
+
+  async function imageFiles(project) {
     const files = {};
     for (const [path, f] of Object.entries(project.files)) {
-      if (f.data !== null) imageCache[path] = { version: f.version, bytes: base64ToBytes(f.data) };
-      if (imageCache[path]) files[path] = imageCache[path].bytes.slice(); // copy: the worker may take it
+      if (f.data !== null) {
+        let bytes = base64ToBytes(f.data);
+        if (isSvg(path)) {
+          setStatus('Converting ' + path + '…');
+          try { bytes = await svgToPdf(bytes); }
+          catch (err) { throw new Error(`Could not convert ${path} to PDF: ${err && err.message || err}`); }
+        }
+        imageCache[path] = { version: f.version, bytes };
+      }
+      const target = isSvg(path) ? svgPdfPath(path) : path;
+      if (imageCache[path]) files[target] = imageCache[path].bytes.slice(); // copy: the worker may take it
     }
     return files;
+  }
+
+  // \includegraphics{logo.svg} -> \includegraphics{logo.pdf} (the converted file).
+  // Only the file name changes, so error line numbers still match the Doc.
+  function useConvertedSvgs(source) {
+    return source.replace(/(\\includegraphics\s*(?:\[[^\]]*\]\s*)?\{[^}]*?)\.svg\s*\}/gi, '$1.pdf}');
+  }
+
+  let svgLibs = null;
+  async function svgToPdf(svgBytes) {
+    svgLibs = svgLibs || Promise.all([import(JSPDF), import(SVG2PDF)]);
+    const [{ jsPDF }, { svg2pdf }] = await svgLibs;
+    const parsed = new DOMParser().parseFromString(new TextDecoder().decode(svgBytes), 'image/svg+xml');
+    if (parsed.documentElement.nodeName !== 'svg') throw new Error('not a valid SVG file');
+    // Measure it in the page (hidden), so units like cm/mm/in and viewBox are resolved.
+    const holder = document.createElement('div');
+    holder.style.cssText = 'position:absolute;left:-100000px;top:0;visibility:hidden';
+    const svg = document.importNode(parsed.documentElement, true);
+    holder.appendChild(svg);
+    document.body.appendChild(holder);
+    try {
+      const PCT = SVGLength.SVG_LENGTHTYPE_PERCENTAGE;
+      const vb = svg.viewBox.baseVal;
+      let w = svg.width.baseVal.unitType === PCT ? 0 : svg.width.baseVal.value;
+      let h = svg.height.baseVal.unitType === PCT ? 0 : svg.height.baseVal.value;
+      if (!(w > 0 && h > 0) && vb && vb.width > 0 && vb.height > 0) {
+        if (w > 0) h = w * vb.height / vb.width;
+        else if (h > 0) w = h * vb.width / vb.height;
+        else { w = vb.width; h = vb.height; }
+      }
+      if (!(w > 0 && h > 0)) {
+        const box = svg.getBBox();
+        w = box.x + box.width; h = box.y + box.height;
+      }
+      if (!(w > 0 && h > 0)) throw new Error('the SVG has no size');
+      const wPt = w * 0.75, hPt = h * 0.75;   // CSS px -> PDF points
+      const pdf = new jsPDF({ unit: 'pt', format: [wPt, hPt], orientation: wPt > hPt ? 'landscape' : 'portrait' });
+      await svg2pdf(svg, pdf, { x: 0, y: 0, width: wPt, height: hPt });
+      return new Uint8Array(pdf.output('arraybuffer'));
+    } finally {
+      holder.remove();
+    }
   }
 
   function missingImagesHint(missing) {
     if (!missing.length) return '';
     return 'Images not found: ' + missing.join(', ') + '\n' +
-      'Put the file (PDF, PNG or JPG, or a Google Drawing) in the same Google Drive folder as this Doc, ' +
+      'Put the file (PDF, PNG, JPG or SVG, or a Google Drawing) in the same Google Drive folder as this Doc, ' +
       'or insert the image into the Doc and set its alt text to the name.\n\n';
   }
 
@@ -143,8 +203,10 @@
       setStatus('Reading document…');
       const project = await getProject();
       setStatus('Compiling…');
-      const result = await compiler.compile(project.source,
-        { engine: 'pdflatex', additionalFiles: imageFiles(project) });
+      const additionalFiles = await imageFiles(project);
+      setStatus('Compiling…');
+      const result = await compiler.compile(useConvertedSvgs(project.source),
+        { engine: 'pdflatex', additionalFiles });
       if (result.success && result.pdf) {
         lastPdf = result.pdf;
         hideErrors();
