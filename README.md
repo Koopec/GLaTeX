@@ -2,7 +2,7 @@
 
 Write LaTeX in Google Docs and compile it to PDF in your browser. There is no server and nothing to install.
 
-GLaTeX is a Google Docs add-on written in Google Apps Script. The Doc holds the LaTeX source, so you keep everything Google Docs offers: sharing, comments, suggestions and version history. Compiling runs on your own computer, inside the browser tab. [Siglum](https://github.com/siglum/engine) provides pdfTeX from TeX Live 2026 compiled to WebAssembly.
+GLaTeX is a Google Docs add-on written in Google Apps Script. The Doc holds the LaTeX source, so you keep everything Google Docs offers: sharing, comments, suggestions and version history. Compiling runs on your own computer, inside the browser tab. [Siglum](https://github.com/SiglumProject/siglum) provides pdfTeX from TeX Live 2026 compiled to WebAssembly.
 
 Based on the original GLaTeX by Beyazit Yalcinkaya, Sina Sehlaver and Sena Terzi, which used a Chrome extension, a compile server and a local compiler.
 
@@ -75,7 +75,6 @@ Under **Tools > Spelling and grammar** you may also want to switch off the check
 - **Compiler:**
   - Only pdfLaTeX. There is no shell-escape, so `minted`, `pythontex` and external tools do not work.
   - No Biber.
-  - Packages are downloaded from CDNs on first use, so you need an internet connection.
 - **Live updates:**
   - Google Docs gives scripts no "on edit" event, so the preview tab checks for changes every few seconds. Highlighting only updates while the preview is open, and browsers slow down background tabs.
   - The first colouring of a long document takes a while.
