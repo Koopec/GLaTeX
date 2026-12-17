@@ -19,50 +19,266 @@ function doGet(e) {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
-// ---------- Source and graphics for the in-browser compiler (preview.html) ----------
+// ---------- Project files for the in-browser compiler (preview.html) ----------
+//
+// A LaTeX project can be spread over:
+//   * the tabs of this Doc: each tab is a file named after its title ("intro" -> intro.tex,
+//     "refs.bib" -> refs.bib, "mystyle.sty" -> mystyle.sty). The main file is the first tab
+//     that contains \documentclass.
+//   * the Doc's Google Drive folder: \input{chapter2} also finds a Google Doc named
+//     "chapter2" or "chapter2.tex", or an uploaded chapter2.tex file; likewise .bib/.sty/.cls
+//     files and images (see below). Paths like \input{chapters/intro} look in subfolders.
+// Files are found by following \input, \include, \subfile, \bibliography, \addbibresource,
+// \usepackage, \documentclass and \includegraphics from the main file.
 
 // .svg files are sent as they are; the browser converts them to PDF (pdfLaTeX cannot read SVG).
 var GRAPHICS_EXTS = ['.pdf', '.png', '.jpg', '.jpeg', '.svg'];
+var TEXT_EXTS = ['.tex', '.bib', '.sty', '.cls', '.bst', '.def', '.cfg', '.txt'];
+var MAIN_FILE = 'glatex-main.tex';   // name of the main tab's text in the compiler
 
-// Returns { source, files, missing }:
-//   source  - the Doc's text as LaTeX source
-//   files   - { path: { version, data } } for every \includegraphics that was found; data is
-//             the base64 content, or null when the browser already has this version
-//             (known = { path: version } of what the browser has cached)
-//   missing - \includegraphics names that could not be found
-// Images are looked up, in this order:
-//   1. images inserted in the Doc whose alt text is the name ("plot" or "plot.png")
-//   2. files in the Doc's Drive folder, e.g. \includegraphics{figures/plot} finds
-//      figures/plot.pdf|png|jpg|jpeg|svg next to the Doc; Google Drawings are exported as PDF.
+// Returns {
+//   mainSource - text of the main tab, compiled as MAIN_FILE
+//   mainLabel  - how to name the main tab in error messages (null for a single-tab Doc)
+//   files      - { path: { version, text, data } } every other file the project uses:
+//                text for source files, base64 data for images; both null when the browser
+//                already has this version (known = { path: version } of its cache)
+//   labels     - { path: 'Tab "intro"' / 'Doc "Chapter 2"' } for error messages
+//   missing    - [{ kind: 'tex' | 'bib' | 'image', path }] referenced files that were not found
+// }
 function getProject(docId, known) {
-  known = known || {};
-  var body = DocumentApp.openById(docId).getBody();
-  var source = body.getText()
+  var doc = DocumentApp.openById(docId);
+  var tabs = documentTabs(doc);
+  var main = tabs[0];
+  for (var i = 0; i < tabs.length; i++) {
+    if (/\\documentclass\b/.test(stripComments(tabs[i].text))) { main = tabs[i]; break; }
+  }
+  var ctx = {
+    docId: docId, known: known || {}, tabs: tabs, main: main,
+    files: {}, labels: {}, missing: [], seen: {},
+    folders: {},            // 'dir/' -> Drive folder (null = not found)
+    inline: null,           // images pasted into the Doc, by alt text
+    localStyles: null       // .sty/.cls files in the Drive folder, by name
+  };
+  ctx.labels[MAIN_FILE] = tabLabel(main);
+  scanSource(ctx, main.text);
+  return {
+    mainSource: main.text,
+    mainLabel: tabs.length > 1 ? tabLabel(main) : null,
+    files: ctx.files, labels: ctx.labels, missing: ctx.missing
+  };
+}
+
+// All document tabs, including nested ones, in the order they appear.
+function documentTabs(doc) {
+  var out = [];
+  var walk = function (tabs) {
+    tabs.forEach(function (tab) {
+      if (tab.getType() === DocumentApp.TabType.DOCUMENT_TAB) {
+        var body = tab.asDocumentTab().getBody();
+        out.push({ title: tab.getTitle().trim(), body: body, text: normalizeText(body.getText()) });
+      }
+      walk(tab.getChildTabs());
+    });
+  };
+  walk(doc.getTabs());
+  if (!out.length) out.push({ title: doc.getName(), body: doc.getBody(), text: normalizeText(doc.getBody().getText()) });
+  return out;
+}
+
+function normalizeText(text) {
+  return text
     .replace(/\u000b/g, '\n')   // Shift+Enter soft line breaks
     .replace(/\r\n?/g, '\n');
+}
 
-  var files = {};
-  var missing = [];
-  var refs = findGraphicsRefs(source);
-  if (refs.length) {
-    var inline = null;     // loaded only when needed
-    var folder;            // undefined = not looked up yet, null = none
-    refs.forEach(function (ref) {
-      if (inline === null) inline = inlineImages(body);
-      var found = findInlineImage(inline, ref);
-      if (!found) {
-        if (folder === undefined) folder = docFolder(docId);
-        if (folder) found = findDriveImage(folder, ref);
+function tabLabel(tab) { return 'Tab "' + tab.title + '"'; }
+
+function stripComments(source) {
+  return source.replace(/(^|[^\\])%.*$/gm, '$1');
+}
+
+// File path a tab stands for: its title, plus .tex unless it already has a source extension.
+function tabPath(tab) {
+  return textExt(tab.title) ? tab.title : tab.title + '.tex';
+}
+
+function textExt(name) {
+  var m = /\.[^.\/]+$/.exec(name);
+  return m && TEXT_EXTS.indexOf(m[0].toLowerCase()) >= 0 ? m[0].toLowerCase() : '';
+}
+
+function withExt(name, ext) {
+  name = name.trim().replace(/^\.\//, '');
+  return textExt(name) ? name : name + ext;
+}
+
+// Every file a piece of LaTeX source refers to: [{ kind, path }].
+function findRefs(source) {
+  var text = stripComments(source);
+  var refs = [];
+  var add = function (kind, path) { if (path) refs.push({ kind: kind, path: path }); };
+  var each = function (re, fn) { var m; while ((m = re.exec(text))) fn(m[1]); };
+  var list = function (s) { return s.split(',').map(function (x) { return x.trim(); }).filter(String); };
+  each(/\\(?:input|include|subfile)\s*\{([^}]+)\}/g, function (n) { add('tex', withExt(n, '.tex')); });
+  each(/\\bibliography\s*\{([^}]+)\}/g, function (n) {
+    list(n).forEach(function (b) { add('bib', withExt(b, '.bib')); });
+  });
+  each(/\\addbibresource\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}/g, function (n) { add('bib', withExt(n, '.bib')); });
+  each(/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}/g, function (n) {
+    list(n).forEach(function (p) { add('sty', withExt(p, '.sty')); });
+  });
+  each(/\\documentclass\s*(?:\[[^\]]*\]\s*)?\{([^}]+)\}/g, function (n) { add('cls', withExt(n, '.cls')); });
+  findGraphicsRefs(source).forEach(function (n) { add('image', n); });
+  return refs;
+}
+
+// Follow the references in a source text, adding the files found to ctx.files.
+function scanSource(ctx, source) {
+  scanRefs(ctx, findRefs(source));
+}
+
+function scanRefs(ctx, refs) {
+  refs.forEach(function (ref) {
+    var key = ref.kind + ':' + ref.path;
+    if (ctx.seen[key]) return;
+    ctx.seen[key] = true;
+    if (ref.kind === 'image') return addImage(ctx, ref.path);
+    var found = findTab(ctx, ref.path) || findDriveText(ctx, ref);
+    if (!found) {
+      // .sty/.cls not in the project are TeX Live packages; only report our own files.
+      if (ref.kind === 'tex' || ref.kind === 'bib') ctx.missing.push(ref);
+      return;
+    }
+    if (ctx.files[found.path]) return;
+    ctx.labels[found.path] = found.label;
+    var cached = found.version !== null && ctx.known[found.path] === found.version;
+    var text = cached ? null : found.text();
+    ctx.files[found.path] = { version: found.version, text: text, data: null };
+    if (ref.kind !== 'bib') scanRefs(ctx, nestedRefs(found, text));
+  });
+}
+
+// References inside a file. For an unchanged Drive file they come from the cache, so the
+// file is not opened again on every compile.
+function nestedRefs(found, text) {
+  var cache = found.version !== null ? CacheService.getUserCache() : null;
+  var key = cache ? 'glatex-refs:' + found.version : null;
+  if (text === null && cache) {
+    var hit = cache.get(key);
+    if (hit) return JSON.parse(hit);
+  }
+  var refs = findRefs(text !== null ? text : found.text());
+  if (cache) {
+    try { cache.put(key, JSON.stringify(refs), 21600); } catch (e) { /* value too large: skip */ }
+  }
+  return refs;
+}
+
+function findTab(ctx, path) {
+  for (var i = 0; i < ctx.tabs.length; i++) {
+    var tab = ctx.tabs[i];
+    if (tab !== ctx.main && tabPath(tab) === path) {
+      return { path: path, label: tabLabel(tab), version: null,   // tabs are always sent
+               text: function () { return tab.text; } };
+    }
+  }
+  return null;
+}
+
+// A source file in the Doc's Drive folder: a Google Doc named "x" or "x.tex", or a file "x.tex".
+function findDriveText(ctx, ref) {
+  var slash = ref.path.lastIndexOf('/');
+  var dir = slash >= 0 ? ref.path.slice(0, slash + 1) : '';
+  var name = ref.path.slice(slash + 1);
+  var bare = name.slice(0, -textExt(name).length);
+
+  if (ref.kind === 'sty' || ref.kind === 'cls') {
+    // \usepackage names mostly TeX Live packages: look for a local copy with one search
+    // of the main folder instead of one per package.
+    if (dir) return null;
+    var styles = localStyles(ctx);
+    return styles[name] ? driveText(ctx, styles[name], ref.path) : null;
+  }
+  var folder = driveFolder(ctx, dir);
+  if (!folder) return null;
+  var names = [name, bare];
+  for (var n = 0; n < names.length; n++) {
+    var it = folder.getFilesByName(names[n]);
+    while (it.hasNext()) {
+      var file = it.next();
+      if (file.getId() === ctx.docId) continue;
+      var mime = file.getMimeType();
+      if (mime === MimeType.GOOGLE_DOCS || (names[n] === name && mime.indexOf('application/vnd.google-apps') !== 0)) {
+        return driveText(ctx, file, ref.path);
       }
-      if (!found) { missing.push(ref); return; }
-      var version = found.version();
-      files[found.path] = {
-        version: version,
-        data: known[found.path] === version ? null : Utilities.base64Encode(found.blob().getBytes())
-      };
+    }
+  }
+  return null;
+}
+
+function driveText(ctx, file, path) {
+  var isDoc = file.getMimeType() === MimeType.GOOGLE_DOCS;
+  return {
+    path: path,
+    label: (isDoc ? 'Doc "' : 'File "') + file.getName() + '"',
+    version: file.getId() + ':' + file.getLastUpdated().getTime(),
+    text: function () {
+      if (!isDoc) return normalizeText(file.getBlob().getDataAsString('UTF-8'));
+      return documentTabs(DocumentApp.openById(file.getId()))[0].text;
+    }
+  };
+}
+
+function localStyles(ctx) {
+  if (ctx.localStyles) return ctx.localStyles;
+  ctx.localStyles = {};
+  var folder = driveFolder(ctx, '');
+  if (!folder) return ctx.localStyles;
+  var it = folder.searchFiles("title contains '.sty' or title contains '.cls'");
+  while (it.hasNext()) {
+    var file = it.next();
+    ctx.localStyles[file.getName()] = file;
+  }
+  return ctx.localStyles;
+}
+
+// The Drive folder for a path prefix like 'chapters/figures/' ('' = the Doc's own folder).
+function driveFolder(ctx, dir) {
+  if (dir in ctx.folders) return ctx.folders[dir];
+  var folder;
+  if (!dir) {
+    var parents = DriveApp.getFileById(ctx.docId).getParents();
+    folder = parents.hasNext() ? parents.next() : null;   // e.g. a Doc shared with you has none
+  } else {
+    var parts = dir.slice(0, -1).split('/');
+    var name = parts.pop();
+    var parent = driveFolder(ctx, parts.length ? parts.join('/') + '/' : '');
+    var sub = parent && name !== '.' ? parent.getFoldersByName(name) : null;
+    folder = name === '.' ? parent : (sub && sub.hasNext() ? sub.next() : null);
+  }
+  ctx.folders[dir] = folder;
+  return folder;
+}
+
+// Images are looked up, in this order:
+//   1. images inserted in any tab of the Doc whose alt text is the name ("plot" or "plot.png")
+//   2. files in the Doc's Drive folder, e.g. \includegraphics{figures/plot} finds
+//      figures/plot.pdf|png|jpg|jpeg|svg next to the Doc; Google Drawings are exported as PDF.
+function addImage(ctx, ref) {
+  if (ctx.inline === null) {
+    ctx.inline = {};
+    ctx.tabs.forEach(function (tab) {
+      var images = inlineImages(tab.body);
+      for (var k in images) if (!(k in ctx.inline)) ctx.inline[k] = images[k];
     });
   }
-  return { source: source, files: files, missing: missing };
+  var found = findInlineImage(ctx.inline, ref) || findDriveImage(ctx, ref);
+  if (!found) { ctx.missing.push({ kind: 'image', path: ref }); return; }
+  var version = found.version();
+  ctx.files[found.path] = {
+    version: version, text: null,
+    data: ctx.known[found.path] === version ? null : Utilities.base64Encode(found.blob().getBytes())
+  };
 }
 
 // Names used in \includegraphics[...]{name}, ignoring commented-out lines.
@@ -114,20 +330,12 @@ function findInlineImage(inline, ref) {
   };
 }
 
-function docFolder(docId) {
-  var parents = DriveApp.getFileById(docId).getParents();
-  return parents.hasNext() ? parents.next() : null;   // e.g. a Doc shared with you has none
-}
-
-function findDriveImage(folder, ref) {
-  var parts = ref.split('/').filter(function (p) { return p && p !== '.'; });
-  var name = parts.pop();
-  for (var i = 0; i < parts.length; i++) {
-    var sub = folder.getFoldersByName(parts[i]);
-    if (!sub.hasNext()) return null;
-    folder = sub.next();
-  }
-  var dir = parts.length ? parts.join('/') + '/' : '';
+function findDriveImage(ctx, ref) {
+  var slash = ref.lastIndexOf('/');
+  var dir = slash >= 0 ? ref.slice(0, slash + 1).replace(/^\.\//, '') : '';
+  var name = ref.slice(slash + 1);
+  var folder = driveFolder(ctx, dir);
+  if (!folder) return null;
   var candidates = graphicsExt(name) ? [name]
     : GRAPHICS_EXTS.map(function (e) { return name + e; }).concat([name]);
   for (var c = 0; c < candidates.length; c++) {

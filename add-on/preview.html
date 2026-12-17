@@ -99,15 +99,19 @@
     return c;
   }
 
-  // ---------- Google Doc -> source and images ----------
-  // Images used by \includegraphics, cached across compiles: { path: { version, bytes } }.
-  // Apps Script only sends an image again when its version (Drive modified time, or a hash
-  // for images pasted into the Doc) has changed.
-  const imageCache = {};
+  // ---------- Google Doc -> project files ----------
+  // The project is the main tab plus every file it uses: other tabs, Docs and files in the
+  // Drive folder, and images (see getProject in Code.gs). Files from Drive and images are
+  // cached here across compiles: { path: { version, content } } (content: string or bytes).
+  // Apps Script only sends a file again when its version has changed.
+  const fileCache = {};
+  const MAIN_FILE = 'glatex-main.tex';   // must match MAIN_FILE in Code.gs
+  let fileLabels = {};                   // path -> 'Tab "intro"' etc., for error messages
+  let mainLabel = null;
 
   function getProject() {
     const known = {};
-    for (const [path, f] of Object.entries(imageCache)) known[path] = f.version;
+    for (const [path, f] of Object.entries(fileCache)) known[path] = f.version;
     return new Promise((resolve, reject) =>
       google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).getProject(DOC_ID, known));
   }
@@ -125,20 +129,25 @@
   const isSvg = path => /\.svg$/i.test(path);
   const svgPdfPath = path => path.replace(/\.svg$/i, '.pdf');
 
-  async function imageFiles(project) {
+  async function projectFiles(project) {
     const files = {};
     for (const [path, f] of Object.entries(project.files)) {
-      if (f.data !== null) {
-        let bytes = base64ToBytes(f.data);
+      let content = null;
+      if (f.text !== null) {
+        content = /\.(tex|sty|cls)$/i.test(path) ? useConvertedSvgs(f.text) : f.text;
+      } else if (f.data !== null) {
+        content = base64ToBytes(f.data);
         if (isSvg(path)) {
           setStatus('Converting ' + path + '…');
-          try { bytes = await svgToPdf(bytes); }
+          try { content = await svgToPdf(content); }
           catch (err) { throw new Error(`Could not convert ${path} to PDF: ${err && err.message || err}`); }
         }
-        imageCache[path] = { version: f.version, bytes };
       }
+      if (content !== null && f.version) fileCache[path] = { version: f.version, content };
+      if (content === null && fileCache[path]) content = fileCache[path].content;
+      if (content === null) continue;
       const target = isSvg(path) ? svgPdfPath(path) : path;
-      if (imageCache[path]) files[target] = imageCache[path].bytes.slice(); // copy: the worker may take it
+      files[target] = typeof content === 'string' ? content : content.slice(); // copy: the worker may take it
     }
     return files;
   }
@@ -185,11 +194,21 @@
     }
   }
 
-  function missingImagesHint(missing) {
-    if (!missing.length) return '';
-    return 'Images not found: ' + missing.join(', ') + '\n' +
-      'Put the file (PDF, PNG, JPG or SVG, or a Google Drawing) in the same Google Drive folder as this Doc, ' +
-      'or insert the image into the Doc and set its alt text to the name.\n\n';
+  function missingFilesHint(missing) {
+    const of = kind => missing.filter(m => m.kind === kind).map(m => m.path);
+    const sources = of('tex').concat(of('bib')), images = of('image');
+    let hint = '';
+    if (sources.length) {
+      hint += 'Files not found: ' + sources.join(', ') + '\n' +
+        'Add a tab with that name (e.g. a tab "intro" for intro.tex, "refs.bib" for refs.bib), ' +
+        'or put a Google Doc or file with that name in the same Google Drive folder as this Doc.\n\n';
+    }
+    if (images.length) {
+      hint += 'Images not found: ' + images.join(', ') + '\n' +
+        'Put the file (PDF, PNG, JPG or SVG, or a Google Drawing) in the same Google Drive folder as this Doc, ' +
+        'or insert the image into the Doc and set its alt text to the name.\n\n';
+    }
+    return hint;
   }
 
   // ---------- Compile ----------
@@ -203,10 +222,12 @@
       setStatus('Reading document…');
       const project = await getProject();
       setStatus('Compiling…');
-      const additionalFiles = await imageFiles(project);
+      fileLabels = project.labels;
+      mainLabel = project.mainLabel;
+      const additionalFiles = await projectFiles(project);
       setStatus('Compiling…');
-      const result = await compiler.compile(useConvertedSvgs(project.source),
-        { engine: 'pdflatex', additionalFiles });
+      const result = await compiler.compile(useConvertedSvgs(project.mainSource),
+        { engine: 'pdflatex', additionalFiles, mainFile: MAIN_FILE });
       if (result.success && result.pdf) {
         lastPdf = result.pdf;
         hideErrors();
@@ -214,7 +235,7 @@
         $('btnDownload').disabled = false;
         setStatus(`Compiled in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
       } else {
-        showErrors(result.log || result.error || 'Unknown error', missingImagesHint(project.missing));
+        showErrors(result.log || result.error || 'Unknown error', missingFilesHint(project.missing));
         setStatus('Compilation failed');
       }
     } catch (err) {
@@ -228,13 +249,20 @@
   }
 
   // Pull "file:line: message" (file-line-error style) or "! message" + "l.N" out of a TeX log.
+  // "Line 4" in a single-tab Doc, otherwise 'Tab "intro", line 4' / 'Doc "Chapter 2", line 4'.
+  function where(file, line) {
+    file = file.replace(/^\.?\//, '');
+    const label = file === MAIN_FILE ? mainLabel : (fileLabels[file] || file);
+    return label ? `${label}, line ${line}` : `Line ${line}`;
+  }
+
   function extractErrors(log) {
     const lines = log.split('\n');
     const out = [];
     for (let i = 0; i < lines.length; i++) {
-      const m = lines[i].match(/^[^:\s]*\.tex:(\d+): (.*)$/);
-      if (m && !m[2].includes('==> Fatal error')) {
-        out.push(`Line ${m[1]}: ${m[2]} ${(lines[i + 1] || '').trim()}`.trim());
+      const m = lines[i].match(/^(\S*?\.(?:tex|sty|cls|bib)):(\d+): (.*)$/);
+      if (m && !m[3].includes('==> Fatal error')) {
+        out.push(`${where(m[1], m[2])}: ${m[3]} ${(lines[i + 1] || '').trim()}`.trim());
       } else if (lines[i].startsWith('! ')) {
         const ctx = lines.slice(i + 1, i + 8).find(l => /^l\.\d+/.test(l)) || '';
         const ln = (ctx.match(/^l\.(\d+)/) || [])[1];
