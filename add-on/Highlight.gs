@@ -9,16 +9,18 @@
 var THEMES = {
   light: {
     background: '#ffffff', text: '#1f1f1f', command: '#0000ff', brace: '#af00db',
-    env: '#267f99', math: '#098658', comment: '#008000', verbatim: '#a31515'
+    env: '#267f99', math: '#098658', comment: '#008000', verbatim: '#a31515',
+    field: '#001080', value: '#a31515'
   },
   dark: {
     background: '#1e1e1e', text: '#d4d4d4', command: '#569cd6', brace: '#ffd700',
-    env: '#4ec9b0', math: '#b5cea8', comment: '#6a9955', verbatim: '#ce9178'
+    env: '#4ec9b0', math: '#b5cea8', comment: '#6a9955', verbatim: '#ce9178',
+    field: '#9cdcfe', value: '#ce9178'
   }
 };
 var EDITOR_FONT = 'Roboto Mono';
 var EDITOR_FONT_SIZE = 10;
-var HIGHLIGHT_VERSION = '1';   // change to recolour everything after editing the rules below
+var HIGHLIGHT_VERSION = '2';   // change to recolour everything after editing the rules below
 
 // ----- Menu items -----
 
@@ -111,11 +113,13 @@ function highlightDoc(docId, budgetMs) {
       // (inside verbatim / display math). A line is painted when its (state, text) is new,
       // or occurs more often than before (a copy of an existing line was typed or pasted).
       var paras = body.getParagraphs();
-      var lines = [], count = {}, state = { verb: null, math: null };
+      // A tab named like "refs.bib" is a BibTeX file, every other tab is LaTeX.
+      var tokenize = /\.bib$/i.test(tab.title) ? tokenizeBibLine : tokenizeLine;
+      var lines = [], count = {}, state = tokenize === tokenizeBibLine ? { bib: 'out', depth: 0 } : { verb: null, math: null };
       for (var i = 0; i < paras.length; i++) {
         var text = paras[i].getText();
-        var h = hashText(themeName + '|' + (state.verb || '') + '|' + (state.math || '') + '|' + text);
-        var tok = tokenizeLine(text, state);
+        var h = hashText(themeName + '|' + JSON.stringify(state) + '|' + text);
+        var tok = tokenize(text, state);
         lines.push({ para: paras[i], text: text, hash: h, ranges: tok.ranges });
         count[h] = (count[h] || 0) + 1;
         state = tok.state;
@@ -181,7 +185,7 @@ function allTabs(doc) {
   var walk = function (tabs) {
     tabs.forEach(function (tab) {
       if (tab.getType() === DocumentApp.TabType.DOCUMENT_TAB) {
-        out.push({ id: tab.getId(), body: tab.asDocumentTab().getBody() });
+        out.push({ id: tab.getId(), title: tab.getTitle().trim(), body: tab.asDocumentTab().getBody() });
       }
       walk(tab.getChildTabs());
     });
@@ -303,6 +307,106 @@ function tokenizeLine(text, state) {
     }
     if (c === '{' || c === '}') { add(i, i + 1, 'brace'); i++; continue; }
     if (plain) add(i, i + 1, plain);
+    i++;
+  }
+  return { ranges: ranges, state: s };
+}
+
+// ----- BibTeX tokenizer (one line) -----
+//
+// state.bib: 'out'   between entries (BibTeX ignores that text: shown as a comment)
+//            'type'  after @, reading the entry type
+//            'key'   after "@type{", reading the citation key
+//            'field' inside the entry, between fields
+//            'brace' / 'quote' inside a {...} / "..." value (state.depth = open braces)
+// Roles: command (@type, \commands in values), env (citation key), field (field names),
+// value, brace, comment.
+
+function tokenizeBibLine(text, state) {
+  var ranges = [];
+  var s = { bib: state.bib, depth: state.depth, entry: state.entry };
+  var n = text.length, i = 0;
+  var add = function (a, b, role) {
+    if (b <= a) return;
+    var last = ranges[ranges.length - 1];
+    if (last && last[1] === a && last[2] === role) last[1] = b;
+    else ranges.push([a, b, role]);
+  };
+  while (i < n) {
+    var c = text.charAt(i);
+    if (s.bib === 'out') {
+      if (c === '@') {
+        var type = /^@\s*([A-Za-z]*)/.exec(text.slice(i));
+        add(i, i + type[0].length, 'command');
+        i += type[0].length;
+        s.bib = 'type';
+        s.entry = type[1].toLowerCase();
+        continue;
+      }
+      var at = text.indexOf('@', i);
+      if (at < 0) at = n;
+      add(i, at, 'comment');
+      i = at;
+      continue;
+    }
+    if (s.bib === 'type') {
+      if (c === '{' || c === '(') {
+        add(i, i + 1, 'brace');
+        i++;
+        s.depth = 0;
+        // @string{name = ...} and @preamble{...} have no key; @comment{...} is ignored.
+        s.bib = s.entry === 'comment' ? 'brace' : s.entry === 'string' || s.entry === 'preamble' ? 'field' : 'key';
+        if (s.entry === 'comment') s.depth = 1;
+        continue;
+      }
+      if (!/\s/.test(c)) { s.bib = 'out'; continue; }   // not an entry after all
+      i++;
+      continue;
+    }
+    if (s.bib === 'key') {
+      var key = /^[^,\s}]*/.exec(text.slice(i))[0];
+      add(i, i + key.length, 'env');
+      i += key.length;
+      if (i < n && text.charAt(i) === ',') { i++; s.bib = 'field'; }
+      else if (i < n && text.charAt(i) === '}') { add(i, i + 1, 'brace'); i++; s.bib = 'out'; }
+      else if (key.length === 0) i++;
+      continue;
+    }
+    if (s.bib === 'field') {
+      if (c === '}' || c === ')') { add(i, i + 1, 'brace'); i++; s.bib = 'out'; continue; }
+      if (c === '{') { add(i, i + 1, 'brace'); i++; s.bib = 'brace'; s.depth = 1; continue; }
+      if (c === '"') { add(i, i + 1, 'value'); i++; s.bib = 'quote'; s.depth = 0; continue; }
+      if (c === '%') { add(i, n, 'comment'); i = n; continue; }
+      var word = /^[A-Za-z0-9_:.+\-]+/.exec(text.slice(i));
+      if (word) {
+        // A name before "=" is a field; after "=" it is a number or an @string abbreviation.
+        var isField = /^\s*=/.test(text.slice(i + word[0].length));
+        add(i, i + word[0].length, isField ? 'field' : /^\d+$/.test(word[0]) ? 'value' : 'env');
+        i += word[0].length;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    // Inside a value.
+    if (c === '\\') {
+      var cmd = /^\\([A-Za-z]+|.)?/.exec(text.slice(i, i + 64))[0];
+      add(i, i + cmd.length, 'command');
+      i += cmd.length;
+      continue;
+    }
+    if (c === '{') { s.depth++; add(i, i + 1, s.bib === 'brace' && s.depth === 1 ? 'brace' : 'value'); i++; continue; }
+    if (c === '}') {
+      s.depth--;
+      if (s.bib === 'brace' && s.depth === 0) {
+        add(i, i + 1, 'brace');
+        s.bib = s.entry === 'comment' ? 'out' : 'field';
+      } else add(i, i + 1, 'value');
+      i++;
+      continue;
+    }
+    if (c === '"' && s.bib === 'quote' && s.depth === 0) { add(i, i + 1, 'value'); i++; s.bib = 'field'; continue; }
+    add(i, i + 1, s.entry === 'comment' ? 'comment' : 'value');
     i++;
   }
   return { ranges: ranges, state: s };
