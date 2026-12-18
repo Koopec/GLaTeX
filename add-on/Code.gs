@@ -8,14 +8,14 @@ function doGet(e) {
   var docId = e && e.parameter && e.parameter.doc;
   if (!docId) {
     return HtmlService.createHtmlOutput(
-      '<p style="font-family:sans-serif">Open GLaTeX from a Google Doc: Extensions &gt; GLaTeX &gt; Open preview.</p>');
+      '<p style="font-family:sans-serif">Open GLaTeX 2 from a Google Doc: Extensions &gt; GLaTeX 2 &gt; Open preview.</p>');
   }
   var doc = DocumentApp.openById(docId);   // also checks that the user can open the Doc
   var page = HtmlService.createTemplateFromFile('preview');
   page.docId = docId;
   page.fileName = doc.getName();
   return page.evaluate()
-    .setTitle(doc.getName() + ' – GLaTeX')
+    .setTitle(doc.getName() + ' – GLaTeX 2')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -417,7 +417,7 @@ function openPreview() {
   var ui = DocumentApp.getUi();
   var appUrl = WEB_APP_URL;
   if (!/\/(exec|dev)$/.test(appUrl)) {
-    ui.alert('GLaTeX preview address missing',
+    ui.alert('GLaTeX 2 preview address missing',
       'In the Apps Script editor open Deploy > Manage deployments, copy the Web app URL ' +
       '(ending in /exec) and paste it into WEB_APP_URL in Code.gs.', ui.ButtonSet.OK);
     return;
@@ -429,13 +429,13 @@ function openPreview() {
     '<div style="font-family:sans-serif;font-size:14px;text-align:center;padding-top:8px">' +
     '<a id="go" href="' + url + '" target="_blank" ' +
     'style="display:inline-block;padding:8px 16px;background:#333;color:#fff;border-radius:16px;text-decoration:none">' +
-    'Open GLaTeX preview</a></div>' +
+    'Open GLaTeX 2 preview</a></div>' +
     '<script>' +
     'var go = document.getElementById("go");' +
     'go.onclick = function () { setTimeout(function () { google.script.host.close(); }, 300); };' +
     'if (window.open(go.href, "_blank")) google.script.host.close();' +
     '</script>';
-  ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(260).setHeight(70), 'GLaTeX');
+  ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(260).setHeight(70), 'GLaTeX 2');
 }
 
 
@@ -689,7 +689,7 @@ function onOpen(e) {
   envs.addItem("titlepage", "envTitlePage");
   envs.addItem("verbatim", "envVerbatim");
   envs.addItem("verse", "envVerse");
-  ui.createAddonMenu().addItem('Start GLaTeX', 'startGLaTeX').addItem('Open preview', 'openPreview').addSeparator().addItem('Light theme', 'lightTheme').addItem('Dark theme', 'darkTheme').addSeparator().addSubMenu(symDict).addSubMenu(envs).addToUi();
+  ui.createAddonMenu().addItem('Start GLaTeX 2', 'startGLaTeX').addItem('Open preview', 'openPreview').addSeparator().addItem('Light theme', 'lightTheme').addItem('Dark theme', 'darkTheme').addSeparator().addSubMenu(symDict).addSubMenu(envs).addToUi();
 }
 
 function onInstall(e) {

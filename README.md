@@ -2,7 +2,7 @@
 
 Write LaTeX in Google Docs and compile it to PDF in your browser. There is no server and nothing to install.
 
-GLaTeX is a Google Docs add-on written in Google Apps Script. The Doc holds the LaTeX source, so you keep everything Google Docs offers: sharing, comments, suggestions and version history. Compiling runs on your own computer, inside the browser tab. [Siglum](https://github.com/SiglumProject/siglum) provides pdfTeX from TeX Live 2026 compiled to WebAssembly.
+GLaTeX 2 is a Google Docs add-on written in Google Apps Script. The Doc holds the LaTeX source, so you keep everything Google Docs offers: sharing, comments, suggestions and version history. Compiling runs on your own computer, inside the browser tab. [Siglum](https://github.com/SiglumProject/siglum) provides pdfTeX from TeX Live 2026 compiled to WebAssembly.
 
 Based on the original GLaTeX by Beyazit Yalcinkaya, Sina Sehlaver and Sena Terzi, which used a Chrome extension, a compile server and a local compiler.
 
@@ -26,7 +26,7 @@ Based on the original GLaTeX by Beyazit Yalcinkaya, Sina Sehlaver and Sena Terzi
 
 ## Setup
 
-GLaTeX is a container-bound Apps Script project. The files are in [`add-on/`](add-on/).
+GLaTeX 2 is a container-bound Apps Script project. The files are in [`add-on/`](add-on/).
 
 1. Open the Google Doc and go to **Extensions > Apps Script**.
 2. Create the project files and paste in the contents from `add-on/`:
@@ -41,13 +41,15 @@ GLaTeX is a container-bound Apps Script project. The files are in [`add-on/`](ad
    - Set "Who has access" to **Anyone with a Google account**.
 4. Copy the web app URL (ending in `/exec`) into `WEB_APP_URL` near the top of the preview section in `Code.gs`, then save.
    - A `/dev` URL from **Deploy > Test deployments** also works, but only for people who can edit the script. It always runs the latest saved code.
-5. Reload the Doc and choose **Extensions > GLaTeX > Start GLaTeX**. Accept the permissions prompt.
+5. Reload the Doc and choose **Extensions > GLaTeX 2 > Start GLaTeX 2**. Accept the permissions prompt.
 
 ## Usage
 
-- **Start GLaTeX** applies the editor look and opens the preview tab.
+- **Start GLaTeX 2** applies the editor look and opens the preview tab.
 - **Open preview** opens the preview tab again.
-- Keep the preview tab visible next to the Doc. It compiles and keeps the syntax colours up to date while it is open.
+- **Recommended: use the preview in split view, side by side with the Doc.** Use your browser's split view (in Chrome, right-click the preview tab and choose *Add tab to split view*), or drag the preview tab out into its own window and snap the two windows to the left and right halves of the screen.
+  - You see the PDF while you write.
+  - The preview tab compiles and keeps the syntax colours in the Doc up to date. Browsers slow down tabs that are hidden behind others, so colours update much faster when the preview is visible.
 - The first compile downloads the TeX engine and fonts, which takes a little longer. They are cached in the browser afterwards.
 - Keyboard shortcuts in the preview tab:
 
